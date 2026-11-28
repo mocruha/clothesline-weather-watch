@@ -12,9 +12,10 @@
 
 ## Antes de dizer "pronto"
 1. `uv run pytest && uv run watch --once --dry-run` — testes verdes e mensagem
-   PT-BR com score, janela e a linha CPTEC vs modelos.
+   PT-BR com score, janelas com range completo e previsão sem nome de fonte.
 
 ## Pegadinhas
+- a mensagem não cita fontes; status de fonte é assunto de log.
 - Cron do Actions é UTC: manhã local 09h–15:59 = 12–18h UTC (catch-up) e tarde
   16h–23:59 = 19h–02:59 UTC; a chave `report:{dia}` é o que impede relatório
   duplicado quando o scheduler atrasa ou o run repete.
