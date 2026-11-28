@@ -286,7 +286,7 @@ def day_verdict(
 
     notes: list[str] = []
     if lock and period and not found:
-        notes.append(f"CPTEC indica chuva pela {period} e nenhuma janela de 3h+ cabe antes")
+        notes.append(f"Chuva prevista pela {period}; nenhuma janela de 3h+ cabe antes")
     if gust_max is not None and gust_max >= th.gust_max_kmh:
         notes.append(f"rajadas de {gust_max:.0f} km/h atrapalham o varal")
 

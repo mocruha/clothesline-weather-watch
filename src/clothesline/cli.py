@@ -115,9 +115,7 @@ def plan(
     store: Store,
     *,
     force_report: bool = False,
-    failures: list[str] | None = None,
 ) -> Decision:
-    failures = failures or []
     today = now_local.date()
     cptec_today = next((d for d in dailies if d.day == today), None)
     verdict = score.day_verdict(hours, today, cfg, cptec_today)
@@ -127,9 +125,6 @@ def plan(
         cptec_tomorrow = next((d for d in dailies if d.day == tomorrow), None)
         tomorrow_verdict = score.day_verdict(hours, tomorrow, cfg, cptec_tomorrow)
     messages: list[Message] = []
-    sources_ok = sorted({s for h in hours if h.local.date() == today for s in h.sources})
-    if cptec_today is not None:
-        sources_ok.append("cptec")
 
     if morning_due(now_local, cfg) or force_report:
         key = f"report:{today.isoformat()}"
@@ -141,8 +136,6 @@ def plan(
                     text=report.render_report(
                         verdict,
                         cfg,
-                        sources_ok=sources_ok,
-                        failures=failures,
                         tomorrow=tomorrow_verdict,
                     ),
                     payload={
@@ -167,8 +160,6 @@ def plan(
                     text=report.render_report(
                         verdict,
                         cfg,
-                        sources_ok=sources_ok,
-                        failures=failures,
                         tomorrow=tomorrow_verdict,
                         evening=True,
                         now_local=now_local,
@@ -194,18 +185,16 @@ def plan(
         if active and not store.has(key) and not _alerted_recently(
             store, day_key, rain.local, cfg
         ):
-            good_until = None
-            for hour in sorted(hours, key=lambda h: h.hour):
-                if hour.local >= rain.local:
-                    break
-                if score.good_hour(hour, cfg.thresholds):
-                    good_until = hour.local + timedelta(hours=1)
+            good_from, good_until = _good_window_before(hours, rain, cfg)
             messages.append(
                 Message(
                     key=key,
                     kind="rain",
                     text=report.render_rain_alert(
-                        cfg=cfg, first_rain=rain, good_until=good_until
+                        cfg=cfg,
+                        first_rain=rain,
+                        good_from=good_from,
+                        good_until=good_until,
                     ),
                     payload={
                         "rain_at": rain.local.isoformat(),
@@ -216,6 +205,34 @@ def plan(
             )
 
     return Decision(messages=messages, verdict=verdict)
+
+
+def _good_window_before(
+    hours: list[score.Hour], rain: score.Hour, cfg: Config
+) -> tuple[datetime | None, datetime | None]:
+    """Range da última sequência contínua de horas boas antes da chuva.
+
+    good_until é o fim da última hora boa; good_from é o começo da sequência
+    contínua que termina nela (hora ruim ou buraco de 1h reinicia a sequência).
+    """
+    good_from: datetime | None = None
+    good_until: datetime | None = None
+    streak_start: datetime | None = None
+    previous: datetime | None = None
+    for hour in sorted(hours, key=lambda h: h.hour):
+        if hour.local >= rain.local:
+            break
+        if previous is not None and hour.local - previous > timedelta(hours=1):
+            streak_start = None
+        previous = hour.local
+        if not score.good_hour(hour, cfg.thresholds):
+            streak_start = None
+            continue
+        if streak_start is None:
+            streak_start = hour.local
+        good_from = streak_start
+        good_until = hour.local + timedelta(hours=1)
+    return good_from, good_until
 
 
 def run_once(
@@ -253,7 +270,6 @@ def run_once(
             now_local,
             MemoryStore(),
             force_report=True,
-            failures=failures,
         )
         for message in decision.messages:
             out(f"--- {message.kind} [{message.key}]")
@@ -276,7 +292,6 @@ def run_once(
             now_local,
             store,
             force_report=force_report,
-            failures=failures,
         )
         db.upsert_verdict(
             conn,

@@ -88,7 +88,7 @@ def test_evening_report_survives_without_tomorrow_hours(cfg, make_hours):
     decision = plan(cfg, hours, [], at(cfg, 16, 30), MemoryStore())
     assert [m.key for m in decision.messages] == ["report-evening:2026-11-25"]
     assert decision.messages[0].payload["tomorrow_score"] is None
-    assert "Amanhã: sem dados" in decision.messages[0].text
+    assert "Amanhã: sem previsão" in decision.messages[0].text
 
 
 def test_rain_alert_fires_when_day_recommended_varal(cfg, make_hours):
@@ -101,7 +101,7 @@ def test_rain_alert_fires_when_day_recommended_varal(cfg, make_hours):
     assert [m.kind for m in decision.messages] == ["rain"]
     assert decision.messages[0].key == "rain:2026-11-25T12"
     assert "Recolha o varal" in decision.messages[0].text
-    assert "até 12h" in decision.messages[0].text
+    assert "Janela boa 00h–12h — recolha antes." in decision.messages[0].text
 
 
 def test_rain_alert_is_not_repeated_but_moves_if_rain_shifts(cfg, make_hours):
@@ -154,5 +154,6 @@ def test_dry_run_prints_message_without_touching_db(cfg, monkeypatch):
     assert code == 0
     assert "Varal em Osasco" in text
     assert "Score" in text
-    assert "fontes:" in text
     assert "fim de tarde" in text
+    for forbidden in ("fontes", "CPTEC", "Open-Meteo", "MET Norway"):
+        assert forbidden not in text

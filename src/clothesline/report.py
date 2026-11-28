@@ -8,11 +8,6 @@ from clothesline.config import Config
 from clothesline.score import DayVerdict, Hour, Window, precip_prob
 
 WEEKDAYS = ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
-SOURCE_LABELS = {
-    "open_meteo": "Open-Meteo",
-    "met_no": "MET Norway",
-    "cptec": "CPTEC/INPE",
-}
 
 
 def _n(value: float | None, digits: int = 0, suffix: str = "") -> str:
@@ -58,20 +53,21 @@ def _best_windows(windows: list[Window], limit: int = 2) -> list[Window]:
 
 def _window_line(window: Window, th) -> str:
     head = "🌙 janela noturna" if window.kind == "night" else "🧺 janela"
-    if window.dry_at is None:
-        return f"{head} {_span(window)} · não seca dentro da janela"
-    if window.dry_at <= window.hang_by:
-        # janela longa: "seca no início" e "pendura no fim" são cenários distintos;
-        # mostra o cenário coerente de pendurar no início da janela
-        hang = f"pendure até {_clock(window.start)}"
-    elif window.hang_by > window.start:
-        hang = f"pendure {_clock(window.hang_by)}–{_clock_end(window.end)}"
+    # hang_by >= start é invariante; sem dry_at/hang_by não há o que recomendar
+    if window.dry_at is None or window.hang_by is None:
+        return f"{head} {_span(window)} · a roupa não seca antes do fim da janela"
+    dry = _clock_late(window.dry_at, window.start)
+    if window.hang_by > window.start:
+        hang = (
+            f"pendure {_clock(window.start)}–{_clock_end(window.hang_by)} "
+            f"— a roupa deve secar até ~{dry}"
+        )
     else:
-        hang = f"pendure até {_clock_late(window.hang_by, window.start)}"
-    return (
-        f"{head} {_span(window)} · {hang}, "
-        f"seca ~{_clock_late(window.dry_at, window.start)}"
-    )
+        hang = (
+            f"pendure a partir das {_clock(window.start)} "
+            f"— a roupa deve secar até ~{dry}"
+        )
+    return f"{head} {_span(window)} · {hang}"
 
 
 def _headline(verdict: DayVerdict, th) -> str:
@@ -82,26 +78,9 @@ def _headline(verdict: DayVerdict, th) -> str:
     return "🌦️"
 
 
-def _disagreement(verdict: DayVerdict, th, failures: list[str]) -> str:
-    if verdict.cptec_desc is None:
-        if "cptec" in failures:
-            return "📡 CPTEC/INPE indisponível neste run"
-        return "ℹ️ CPTEC não traz previsão para hoje"
-    models_rain = (verdict.precip_prob_max or 0) >= th.rain_alert_prob_pct or (
-        verdict.precip_mm_max or 0
-    ) >= th.rain_alert_mm
-    if verdict.cptec_lock and models_rain:
-        return "⚖️ CPTEC e modelos horários concordam: chuva"
-    if verdict.cptec_lock:
-        return "⚖️ CPTEC prevê chuva; modelos horários mostram quase nada"
-    if models_rain:
-        return "⚖️ modelos horários apontam chuva; CPTEC não trava o dia"
-    return "⚖️ CPTEC e modelos horários concordam: sem chuva"
-
-
 def _tomorrow_block(tomorrow: DayVerdict | None, th) -> list[str]:
     if tomorrow is None:
-        return ["🔮 Amanhã: sem dados dos modelos horários"]
+        return ["🔮 Amanhã: sem previsão"]
     best = _best_windows(tomorrow.windows, limit=1)
     lines = [
         f"🔮 *Amanhã — {WEEKDAYS[tomorrow.day.weekday()]} {tomorrow.day:%d/%m}*",
@@ -115,7 +94,7 @@ def _tomorrow_block(tomorrow: DayVerdict | None, th) -> list[str]:
     ]
     if tomorrow.cptec_desc:
         period = f" ({tomorrow.cptec_period})" if tomorrow.cptec_period else ""
-        lines.append(f"📊 CPTEC: {tomorrow.cptec_desc}{period}")
+        lines.append(f"🌧️ Previsão: {tomorrow.cptec_desc}{period}")
     return lines
 
 
@@ -123,8 +102,6 @@ def render_report(
     verdict: DayVerdict,
     cfg: Config,
     *,
-    sources_ok: list[str],
-    failures: list[str],
     tomorrow: DayVerdict | None = None,
     evening: bool = False,
     now_local: datetime | None = None,
@@ -160,16 +137,9 @@ def render_report(
 
     if verdict.cptec_desc:
         period = f" ({verdict.cptec_period})" if verdict.cptec_period else ""
-        lines.append(f"📊 CPTEC: {verdict.cptec_desc}{period}")
-    lines.append(_disagreement(verdict, th, failures))
+        lines.append(f"🌧️ Previsão: {verdict.cptec_desc}{period}")
     lines.append("")
     lines.extend(_tomorrow_block(tomorrow, th))
-
-    labels = [SOURCE_LABELS.get(s, s) for s in sources_ok]
-    line = "🔌 fontes: " + ", ".join(labels)
-    if failures:
-        line += " · fora do ar: " + ", ".join(SOURCE_LABELS.get(f, f) for f in failures)
-    lines.append(line)
     for note in verdict.notes:
         lines.append(f"⚠️ {note}")
     return "\n".join(lines)
@@ -179,7 +149,8 @@ def render_rain_alert(
     *,
     cfg: Config,
     first_rain: Hour,
-    good_until: datetime | None,
+    good_from: datetime | None = None,
+    good_until: datetime | None = None,
 ) -> str:
     th = cfg.thresholds
     prob = precip_prob(first_rain, th)
@@ -188,6 +159,10 @@ def render_rain_alert(
         f"Primeira chuva às {_clock(first_rain.local)} "
         f"(prob {_n(prob)}%, {_n(first_rain.precip_mm, 1)} mm/h).",
     ]
-    if good_until:
+    if good_from and good_until:
+        lines.append(
+            f"Janela boa {_clock(good_from)}–{_clock_end(good_until)} — recolha antes."
+        )
+    elif good_until:
         lines.append(f"Janela boa até {_clock(good_until)} — recolha antes.")
     return "\n".join(lines)
