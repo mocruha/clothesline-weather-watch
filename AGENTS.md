@@ -1,48 +1,78 @@
 # AGENTS.md
 
 ## O projeto
-3 APIs abertas → regras físicas (VPD/ET0) → relatório de varal no Telegram
-(09–10h local) + alerta de chuva; tudo gravado no Neon.
+
+3 APIs abertas → regras físicas (VPD/ET0) → relatório de varal no Telegram.
+Runtime na VPS Locaweb: systemd timer `:15/:45` (`Persistent=true`) e SQLite
+local (`CLOTHESLINE_DB`). Sem Neon e sem Actions no runtime.
 
 ## Comandos
-    uv run watch --once --dry-run   # ingestão real, sem DB e sem Telegram
-    uv run watch --once             # produção (aplica migrations sozinho)
-    DATABASE_URL=<staging> uv run python scripts/sanity.py   # sanidade do staging
-    gh workflow run sanity-staging.yml   # a mesma sanidade no CI (sem DSN local)
 
-## Antes de dizer "pronto"
-1. `uv run pytest && uv run watch --once --dry-run` — testes verdes e mensagem
-   PT-BR com score, janelas com range completo e previsão sem nome de fonte.
+    uv sync
+    uv run pytest
+    uv run watch --once --dry-run    # imprime; não toca DB nem Telegram
+    uv run watch --once --no-send    # grava tudo no DB; só não envia
+    uv run watch --once              # produção
+    uv run python -m clothesline.db migrate
+    uv run python scripts/watchdog.py
+    uv run python scripts/import_neon.py <dir-csvs>   # one-off, transação única
+
+Gate final:
+
+    uv run ruff check . && uv run ruff format --check . && uv run pyright && uv run pytest -q
+
+## Runtime
+
+- `CLOTHESLINE_DB` é obrigatório e é a única fonte de persistência. Sem
+  fallback; ausência é erro claro.
+- Env em `~/.config/clothesline/env` (`0600`) via `EnvironmentFile`:
+  `CLOTHESLINE_DB`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
+- Timer user `clothesline-watch.timer`: `OnCalendar=*:15,45`, `Persistent=true`.
+- Watchdog diário às **18:50 local**; backup diário com `VACUUM INTO` e
+  retenção de 14 dias.
+- Banco: WAL, `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=FULL` por
+  conexão. Migrations em `migrations/*.sql` com `schema_migrations`.
+
+## Contrato de dados
+
+- Timestamps são TEXT ISO-8601 UTC no formato fixo
+  `YYYY-MM-DDTHH:MM:SS+00:00`, gerados em Python. **Nunca** use `now()` ou
+  `make_interval` no SQL; cutoff de retenção é parâmetro.
+- Colunas JSON são TEXT com `CHECK(json_valid(col))`.
+- Datas de relatório usam `America/Sao_Paulo` via `zoneinfo` explícito, nunca
+  o fuso do servidor.
+- Dedup é claim atômico **antes** do envio:
+  `INSERT ... ON CONFLICT DO NOTHING` e decisão por `rowcount`. Chaves:
+  `report:{dia}` e `report-evening:{dia}`.
+- Parâmetros SQL sempre `?`.
 
 ## Pegadinhas
-- a mensagem não cita fontes; status de fonte é assunto de log.
-- Cron do Actions é UTC: manhã local 09h–15:59 = 12–18h UTC (catch-up) e tarde
-  16h–23:59 = 19h–02:59 UTC; a chave `report:{dia}` é o que impede relatório
-  duplicado quando o scheduler atrasa ou o run repete.
-- MET Norway responde 403 sem o header `User-Agent` identificando o projeto.
-- CPTEC/BrasilAPI devolve `clima[]` começando em D+1, então o dia atual fica
-  sem trava CPTEC; é o comportamento esperado, não fonte fora do ar.
-- `astral-sh/setup-uv` não publica tag móvel v10: pine a release (v10.4.0), ou o
-  job morre em "Unable to resolve action".
-- httpx em INFO loga a URL do `sendMessage`, que carrega o token do bot: por isso
-  `configure_logging` rebaixa httpx/httpcore para WARNING (repo é público).
-- Cron do Actions só dispara na branch default: watch-staging.yml mora na
-  main e faz checkout de staging; editá-lo exige PR para main.
 
-## Ações que exigem minha confirmação
-- Qualquer merge na main (promoção staging→main ou hotfix), migration em
-  banco de produção, `--force-report` no chat de produção.
+- `--dry-run` usa `MemoryStore` e não toca o banco; `--no-send` grava ticks,
+  claims, heartbeat e retenção e só pula o Telegram. Não confunda os dois.
+- Heartbeat é gravado ao **final** do tick ok e com `status='error'` na falha.
+- A mensagem não cita fontes; status de fonte é assunto de log.
+- MET Norway responde 403 sem `User-Agent` identificando o projeto.
+- CPTEC/BrasilAPI devolve `clima[]` começando em D+1; o dia atual fica sem
+  trava CPTEC por desenho.
+- httpx em INFO loga a URL do `sendMessage` com o token; `configure_logging`
+  rebaixa httpx/httpcore para WARNING.
+- Import do Neon: um CSV por tabela, header UTF-8, linha malformada aborta com
+  rollback e exit != 0. Não dispara notificações.
 
-## Fluxo staging → main
-- Mudança comum: branch a partir de `staging`, PR para `staging`; o triage
-  auto-mergeia low-mid com CI verde. Alto risco (arquivos em `.github/`,
-  `.pem`, `.env`, nome contendo `secrets`, diff > 800 linhas) fica para o dono.
-- staging roda horário contra Neon-staging e grupo Telegram de teste
-  (watch-staging.yml, que mora na main). Nunca apontar staging para produção.
-- Promoção: PR staging→main com saída de scripts/sanity.py + links dos runs
-  de staging; o dono mergeia. Depois, PR de sync main→staging.
-- Hotfix: PR direto para main (dono mergeia), depois sync staging.
+## Antes de dizer "pronto"
+
+1. Gate final acima retorna 0.
+2. `uv run watch --once --dry-run` imprime mensagem PT-BR com score, janelas
+   com range completo e previsão sem nome de fonte.
+
+## Ações que exigem confirmação do dono
+
+- Merge na `main`, migration/restore no banco de produção, `--force-report` no
+  chat de produção, remoção de backup ou de banco.
 
 ## Git
-- Branch `<agente>/<tipo>/<resumo>`; PR para staging (promoção/hotfix: main).
-  Agente nunca mergeia main.
+
+- Branch `dev/<tipo>/<resumo>`; commits pequenos no imperativo.
+- Nunca commitar `.env`, token ou `CLOTHESLINE_DB` com dado real.
+- Agente nunca faz merge, force-push ou push em `main`.
