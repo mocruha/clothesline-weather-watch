@@ -138,14 +138,17 @@ def run(directory: Path) -> int:
         conn.execute("PRAGMA defer_foreign_keys = ON")
         conn.execute("BEGIN")
         try:
+            counts: list[str] = []
             for table, columns in TABLES.items():
                 inserted, ignored = _insert(conn, table, columns, payload[table])
-                print(f"{table}: inseridos={inserted} ignorados={ignored}")
+                counts.append(f"{table}: inseridos={inserted} ignorados={ignored}")
             conn.commit()
         except Exception as exc:
             conn.rollback()
             print(f"erro: import abortado ({exc})", file=sys.stderr)
             return 1
+        for line in counts:
+            print(line)
     return 0
 
 
