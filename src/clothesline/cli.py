@@ -411,7 +411,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     configure_logging()
     if not args.once:
-        parser.error("apenas --once é suportado; o agendamento é o cron do Actions")
+        parser.error(
+            "apenas --once é suportado; o agendamento é o systemd timer da VPS (:15/:45)"
+        )
     try:
         return run_once(
             None,
