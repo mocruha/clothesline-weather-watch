@@ -17,6 +17,7 @@ export CLOTHESLINE_DB="$PWD/var/clothesline.db"
 uv run watch --once --dry-run    # ingestão real, imprime, sem DB nem Telegram
 uv run watch --once --no-send    # grava tudo no DB, só não envia Telegram
 uv run watch --once              # grava e envia (exige CLOTHESLINE_DB + Telegram)
+uv run watch --once --force-report   # ignora janelas e força os 2 relatórios (teste manual)
 uv run python -m clothesline.db migrate
 uv run python scripts/watchdog.py
 ```
@@ -60,6 +61,7 @@ Description=clothesline watch (um tick)
 
 [Service]
 Type=oneshot
+TimeoutStartSec=300
 WorkingDirectory=%h/src/clothesline-weather-watch
 EnvironmentFile=%h/.config/clothesline/env
 ExecStart=%h/src/clothesline-weather-watch/.venv/bin/watch --once
@@ -83,6 +85,14 @@ WantedBy=timers.target
 Ative com `systemctl --user daemon-reload && systemctl --user enable --now
 clothesline-watch.timer`. `Persistent=true` recupera o tick perdido depois de
 um reboot; o dedup por chave cobre re-execuções e atrasos.
+
+`Type=oneshot` sem `TimeoutStartSec` prende a unit num hang de HTTP (decisão
+§1.1/§1.3), por isso o start tem teto de 300 s. Deploy na VPS — nunca resolve
+dependências em runtime:
+
+```sh
+git fetch && git checkout <ref> && uv sync --frozen
+```
 
 ### Watchdog
 
@@ -113,6 +123,22 @@ formato acima e JSON como texto. O import roda numa transação única, respeita
 ```sh
 CLOTHESLINE_DB=... uv run python scripts/import_neon.py /caminho/dos/csvs
 ```
+
+O import valida strict `YYYY-MM-DDTHH:MM:SS+00:00`, mas o schema Neon antigo é
+`timestamptz` + `boolean`: o dump cru sai como `2026-11-25 12:05:00+00` e
+`t`/`f`, e aborta tudo. Exporte na fonte já no formato de destino — colunas de
+timestamp via `to_char(col AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') ||
+'+00:00'`, booleanas (`good`, `cptec_lock`) via `(col)::int`, e `day` cru (já é
+`YYYY-MM-DD`):
+
+```sql
+\copy (SELECT source, to_char(target_hour AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') || '+00:00' AS target_hour, to_char(fetched_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS') || '+00:00' AS fetched_at, temperature_c, humidity_pct, precip_mm, precip_prob_pct, wind_kmh, gust_kmh, uv_index, cloud_pct, vpd_kpa, et0_mm, radiation_wm2 FROM forecast_hourly) TO 'forecast_hourly.csv' WITH (FORMAT csv, HEADER true)
+```
+
+A mesma regra vale para as demais tabelas: `hourly_score.hour`/`computed_at`,
+`day_verdict.computed_at` e `notifications.sent_at` pelo `to_char` acima;
+`hourly_score.good` e `day_verdict.cptec_lock` como `::int`; `day` sem
+conversão; JSON (`features`, `windows`, `payload`) já sai como texto.
 
 ## Dados
 
