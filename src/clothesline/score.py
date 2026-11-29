@@ -138,7 +138,9 @@ def dry_rate(hour: Hour, th: Thresholds) -> float:
         return hour.et0_mm
     vpd = hour.vpd_kpa or 0.0
     wind = hour.wind_kmh or 0.0
-    return min(th.fallback_dry_rate_cap, th.fallback_dry_rate_k * vpd * (0.5 + 0.06 * wind))
+    return min(
+        th.fallback_dry_rate_cap, th.fallback_dry_rate_k * vpd * (0.5 + 0.06 * wind)
+    )
 
 
 def good_hour(hour: Hour, th: Thresholds) -> bool:
@@ -182,7 +184,10 @@ def windows(hours: Sequence[Hour], th: Thresholds) -> list[Window]:
     for run in _runs(good):
         day_hours = sum(1 for h in run if h.is_day)
         night_hours = len(run) - day_hours
-        if day_hours < th.day_window_min_hours and night_hours < th.night_window_min_hours:
+        if (
+            day_hours < th.day_window_min_hours
+            and night_hours < th.night_window_min_hours
+        ):
             continue
         start = run[0].local
         end = run[-1].local + timedelta(hours=1)

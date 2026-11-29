@@ -20,7 +20,9 @@ def test_combine_averages_available_sources(cfg):
 
 def test_vpd_falls_back_to_tetens(cfg):
     stamp = datetime(2026, 11, 25, 12, 0, tzinfo=cfg.location.tz)
-    met = HourlyPoint(source="met_no", hour=stamp, temperature_c=25.0, humidity_pct=50.0)
+    met = HourlyPoint(
+        source="met_no", hour=stamp, temperature_c=25.0, humidity_pct=50.0
+    )
     hour = score.combine([met], cfg)[0]
     assert hour.vpd_kpa == pytest.approx(score.vpd_from(25.0, 50.0), rel=1e-6)
 
@@ -54,13 +56,19 @@ def test_front_at_15h_leaves_morning_window(cfg, make_hours):
     assert (window.start.hour, window.end.hour) == (8, 15)  # deadline = hora da chuva
     assert window.kind == "day"
     assert window.dry_eta_hours == pytest.approx(3.0)
-    assert window.dry_at.hour == 11
-    assert window.hang_by.hour == 12
+    assert window.dry_at is not None and window.dry_at.hour == 11
+    assert window.hang_by is not None and window.hang_by.hour == 12
 
 
 def test_overnight_window_when_air_very_dry(cfg, make_hours):
-    hours = make_hours(DAY, start_hour=20, count=17, vpd=1.0, et0=0.5,
-                       overrides={i: {"et0": 0.05} for i in range(10)})
+    hours = make_hours(
+        DAY,
+        start_hour=20,
+        count=17,
+        vpd=1.0,
+        et0=0.5,
+        overrides={i: {"et0": 0.05} for i in range(10)},
+    )
     verdict = score.day_verdict(hours, DAY, cfg)
     window = verdict.windows[0]
     assert window.kind == "night"
@@ -96,7 +104,9 @@ def test_gust_penalty_applies(cfg, make_hours):
 def test_cptec_afternoon_lock_trims_windows(cfg, make_hours):
     overrides = {i: {"prob": 85.0} for i in list(range(0, 6)) + list(range(12, 24))}
     hours = make_hours(DAY, count=24, vpd=1.2, et0=0.5, overrides=overrides)
-    cptec = DailyPoint(city_code=3656, day=DAY, condicao="ct", condicao_desc="Chuva a Tarde")
+    cptec = DailyPoint(
+        city_code=3656, day=DAY, condicao="ct", condicao_desc="Chuva a Tarde"
+    )
     verdict = score.day_verdict(hours, DAY, cfg, cptec)
     assert verdict.cptec_lock is True
     assert verdict.cptec_period == "tarde"
@@ -107,7 +117,9 @@ def test_cptec_afternoon_lock_trims_windows(cfg, make_hours):
 def test_cptec_lock_penalty(cfg, make_hours):
     overrides = {i: {"prob": 85.0} for i in range(0, 6)}
     hours = make_hours(DAY, count=24, vpd=1.2, et0=0.5, overrides=overrides)
-    cptec = DailyPoint(city_code=3656, day=DAY, condicao="pnt", condicao_desc="Chuva a Noite")
+    cptec = DailyPoint(
+        city_code=3656, day=DAY, condicao="pnt", condicao_desc="Chuva a Noite"
+    )
     verdict = score.day_verdict(hours, DAY, cfg, cptec)
     assert verdict.score == 100 - int(cfg.thresholds.cptec_lock_penalty)
 
@@ -126,7 +138,20 @@ def test_hourly_rows_carry_features(cfg, make_hours):
 
 def test_new_rain_codes_lock_the_day(cfg, make_hours):
     hours = make_hours(DAY, count=24, vpd=1.2, et0=0.6)
-    for code in ["pc", "ch", "cv", "t", "pm", "npm", "npt", "npn", "npp", "ppt", "ppm", "ppn"]:
+    for code in [
+        "pc",
+        "ch",
+        "cv",
+        "t",
+        "pm",
+        "npm",
+        "npt",
+        "npn",
+        "npp",
+        "ppt",
+        "ppm",
+        "ppn",
+    ]:
         cptec = DailyPoint(city_code=3656, day=DAY, condicao=code)
         verdict = score.day_verdict(hours, DAY, cfg, cptec)
         assert verdict.cptec_lock is True, code

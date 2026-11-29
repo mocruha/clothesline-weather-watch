@@ -13,7 +13,7 @@ def test_send_retries_5xx_then_succeeds(monkeypatch):
     calls = []
 
     def fake_post(url, json=None, timeout=None):
-        calls.append(json["text"])
+        calls.append((json or {})["text"])
         return FakeResponse(500 if len(calls) < 3 else 200)
 
     monkeypatch.setattr(notify.httpx, "post", fake_post)
@@ -39,6 +39,7 @@ def test_send_fails_fast_on_4xx(monkeypatch):
 def test_send_requires_credentials():
     with pytest.raises(notify.NotifyError):
         notify.send("", "chat", "mensagem")
+
 
 def test_logging_never_leaks_the_bot_token():
     from clothesline import cli

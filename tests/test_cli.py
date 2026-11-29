@@ -1,5 +1,5 @@
 import json
-from datetime import date, datetime, timezone
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 from clothesline import cli, sources
@@ -96,7 +96,9 @@ def test_rain_alert_fires_when_day_recommended_varal(cfg, make_hours):
     good[12] = {"prob": 85.0}
     hours = make_hours(DAY, count=24, vpd=1.2, et0=0.6, overrides=good)
     store = MemoryStore()
-    store.record("report:2026-11-25", "report", {})  # manhã já saiu; só o alerta interessa
+    store.record(
+        "report:2026-11-25", "report", {}
+    )  # manhã já saiu; só o alerta interessa
     decision = plan(cfg, hours, [], at(cfg, 11, 0), store)
     assert [m.kind for m in decision.messages] == ["rain"]
     assert decision.messages[0].key == "rain:2026-11-25T12"
@@ -106,7 +108,9 @@ def test_rain_alert_fires_when_day_recommended_varal(cfg, make_hours):
 
 def test_rain_alert_is_not_repeated_but_moves_if_rain_shifts(cfg, make_hours):
     store = MemoryStore()
-    store.record("report:2026-11-25", "report", {})  # manhã já saiu; só o alerta interessa
+    store.record(
+        "report:2026-11-25", "report", {}
+    )  # manhã já saiu; só o alerta interessa
 
     def with_rain(hour):
         return make_hours(
@@ -147,7 +151,7 @@ def test_dry_run_prints_message_without_touching_db(cfg, monkeypatch):
     code = cli.run_once(
         cfg,
         dry_run=True,
-        now=datetime(2026, 11, 25, 12, 30, tzinfo=timezone.utc),  # 09:30 local
+        now=datetime(2026, 11, 25, 12, 30, tzinfo=UTC),  # 09:30 local
         out=printed.append,
     )
     text = "\n".join(printed)
@@ -155,5 +159,5 @@ def test_dry_run_prints_message_without_touching_db(cfg, monkeypatch):
     assert "Varal em Osasco" in text
     assert "Score" in text
     assert "fim de tarde" in text
-    for forbidden in ("fontes", "CPTEC", "Open-Meteo", "MET Norway"):
-        assert forbidden not in text
+    for source_name in ("fontes", "CPTEC", "Open-Meteo", "MET Norway"):
+        assert source_name not in text

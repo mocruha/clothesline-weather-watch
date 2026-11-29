@@ -16,7 +16,9 @@ def test_report_has_score_and_windows(cfg, make_hours):
     # modelos secos (prob 45% < 60%) mas a previsão do dia trava chuva
     overrides = {i: {"prob": 45.0} for i in list(range(0, 8)) + list(range(15, 24))}
     hours = make_hours(DAY, count=24, vpd=1.2, et0=0.5, overrides=overrides)
-    cptec = DailyPoint(city_code=3656, day=DAY, condicao="ci", condicao_desc="Chuvas Isoladas")
+    cptec = DailyPoint(
+        city_code=3656, day=DAY, condicao="ci", condicao_desc="Chuvas Isoladas"
+    )
     verdict = score.day_verdict(hours, DAY, cfg, cptec)
     tomorrow = tomorrow_verdict(cfg, make_hours)
     text = report.render_report(verdict, cfg, tomorrow=tomorrow)
@@ -95,7 +97,9 @@ def test_long_window_never_shows_dry_before_hang(cfg, make_hours):
 
 def test_cptec_showers_lock_shows_disagreement(cfg, make_hours):
     hours = make_hours(DAY, count=24, vpd=1.2, et0=0.6)
-    cptec = DailyPoint(city_code=3656, day=DAY, condicao="pc", condicao_desc="Pancadas de Chuva")
+    cptec = DailyPoint(
+        city_code=3656, day=DAY, condicao="pc", condicao_desc="Pancadas de Chuva"
+    )
     verdict = score.day_verdict(hours, DAY, cfg, cptec)
     text = report.render_report(verdict, cfg)
     assert "🌧️ Previsão: Pancadas de Chuva" in text
@@ -109,9 +113,7 @@ def test_report_marks_drying_after_midnight_as_madrugada(cfg, make_hours):
     verdict = score.day_verdict(hours, DAY, cfg)
     text = report.render_report(verdict, cfg)
     assert "21h–03h" in text
-    assert (
-        "pendure a partir das 21h — a roupa deve secar até ~03h (madrugada)" in text
-    )
+    assert "pendure a partir das 21h — a roupa deve secar até ~03h (madrugada)" in text
 
 
 def test_report_keeps_uv_decimal_when_not_zero(cfg, make_hours):
