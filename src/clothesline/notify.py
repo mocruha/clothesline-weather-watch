@@ -43,11 +43,11 @@ def send(token: str, chat_id: str, text: str, *, parse_mode: str = "Markdown") -
                 )
             problem = NotifyError(f"telegram HTTP {resp.status_code}")
         if retry:
-            log.warning("telegram: %s — retry em %ss", problem, RETRY_BACKOFF_S[attempt])
+            log.warning(
+                "telegram: %s — retry em %ss", problem, RETRY_BACKOFF_S[attempt]
+            )
             time.sleep(RETRY_BACKOFF_S[attempt])
         else:
-            raise NotifyError(f"telegram: falhou após {attempts} tentativas ({problem})")
-
-
-def _redact(text: str) -> str:
-    return text.replace(_NEVERIZE, "...")
+            raise NotifyError(
+                f"telegram: falhou após {attempts} tentativas ({problem})"
+            )

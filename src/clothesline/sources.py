@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime, tzinfo
 from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
@@ -104,7 +104,11 @@ def _get(url: str, *, source: str, params: dict[str, Any] | None = None) -> Any:
         retry = attempt < len(RETRY_BACKOFF_S)
         try:
             resp = httpx.get(
-                url, params=params, headers=headers, timeout=TIMEOUT_S, follow_redirects=True
+                url,
+                params=params,
+                headers=headers,
+                timeout=TIMEOUT_S,
+                follow_redirects=True,
             )
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             problem: Exception = exc
@@ -112,25 +116,31 @@ def _get(url: str, *, source: str, params: dict[str, Any] | None = None) -> Any:
             if resp.status_code >= 500:
                 problem = SourceError(f"HTTP {resp.status_code}")
             elif resp.status_code >= 400:
-                raise SourceError(f"{source}: HTTP {resp.status_code} {resp.text[:200]}")
+                raise SourceError(
+                    f"{source}: HTTP {resp.status_code} {resp.text[:200]}"
+                )
             else:
                 try:
                     return resp.json()
                 except ValueError as exc:
                     problem = SourceError(f"JSON inválido: {exc}")
         if retry:
-            log.warning("%s: %s — retry em %ss", source, problem, RETRY_BACKOFF_S[attempt])
+            log.warning(
+                "%s: %s — retry em %ss", source, problem, RETRY_BACKOFF_S[attempt]
+            )
             time.sleep(RETRY_BACKOFF_S[attempt])
         else:
-            raise SourceError(f"{source}: falhou após {attempts} tentativas ({problem})")
+            raise SourceError(
+                f"{source}: falhou após {attempts} tentativas ({problem})"
+            )
     raise AssertionError("inalcançável")
 
 
-def _parse_local(ts: str, tz: ZoneInfo) -> datetime:
+def _parse_local(ts: str, tz: tzinfo) -> datetime:
     dt = datetime.fromisoformat(ts)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=tz)
-    return dt.astimezone(timezone.utc)
+    return dt.astimezone(UTC)
 
 
 def parse_open_meteo(payload: dict[str, Any]) -> list[HourlyPoint]:
@@ -152,8 +162,12 @@ def parse_open_meteo(payload: dict[str, Any]) -> list[HourlyPoint]:
         point = HourlyPoint(
             source="open_meteo",
             hour=_parse_local(ts, tz),
-            temperature_c=_ranged(_at(cols, "temperature_2m", idx), "temperature_c", ctx),
-            humidity_pct=_ranged(_at(cols, "relative_humidity_2m", idx), "humidity_pct", ctx),
+            temperature_c=_ranged(
+                _at(cols, "temperature_2m", idx), "temperature_c", ctx
+            ),
+            humidity_pct=_ranged(
+                _at(cols, "relative_humidity_2m", idx), "humidity_pct", ctx
+            ),
             precip_mm=_ranged(_at(cols, "precipitation", idx), "precip_mm", ctx),
             precip_prob_pct=_ranged(
                 _at(cols, "precipitation_probability", idx), "precip_prob_pct", ctx
@@ -193,8 +207,8 @@ def parse_met(payload: dict[str, Any]) -> list[HourlyPoint]:
         if not ts:
             continue
         ctx = f"met_no {ts}"
-        one = ((entry.get("data") or {}).get("next_1_hours") or {})
-        six = ((entry.get("data") or {}).get("next_6_hours") or {})
+        one = (entry.get("data") or {}).get("next_1_hours") or {}
+        six = (entry.get("data") or {}).get("next_6_hours") or {}
         amount = _num((one.get("details") or {}).get("precipitation_amount"))
         if amount is None:
             # horas distantes só trazem next_6_hours: rateio linear é o melhor
@@ -205,15 +219,17 @@ def parse_met(payload: dict[str, Any]) -> list[HourlyPoint]:
         gust_ms = _num(details.get("wind_speed_of_gust"))
         point = HourlyPoint(
             source="met_no",
-            hour=_parse_local(ts, timezone.utc),
+            hour=_parse_local(ts, UTC),
             temperature_c=_ranged(details.get("air_temperature"), "temperature_c", ctx),
             humidity_pct=_ranged(details.get("relative_humidity"), "humidity_pct", ctx),
             precip_mm=_ranged(amount, "precip_mm", ctx),
-            wind_kmh=_ranged(wind_ms * 3.6 if wind_ms is not None else None, "wind_kmh", ctx),
-            gust_kmh=_ranged(gust_ms * 3.6 if gust_ms is not None else None, "gust_kmh", ctx),
-            cloud_pct=_ranged(
-                details.get("cloud_area_fraction"), "cloud_pct", ctx
+            wind_kmh=_ranged(
+                wind_ms * 3.6 if wind_ms is not None else None, "wind_kmh", ctx
             ),
+            gust_kmh=_ranged(
+                gust_ms * 3.6 if gust_ms is not None else None, "gust_kmh", ctx
+            ),
+            cloud_pct=_ranged(details.get("cloud_area_fraction"), "cloud_pct", ctx),
             symbol=(one.get("summary") or {}).get("symbol_code"),
         )
         if point.temperature_c is None:
@@ -239,10 +255,14 @@ def parse_cptec(payload: dict[str, Any]) -> list[DailyPoint]:
         tmin = _num(row.get("min"))
         tmax = _num(row.get("max"))
         if tmin is not None and not -20 <= tmin <= 55:
-            log.warning("cptec %s %s: min=%s fora de faixa, descartado", city, day, tmin)
+            log.warning(
+                "cptec %s %s: min=%s fora de faixa, descartado", city, day, tmin
+            )
             tmin = None
         if tmax is not None and not -20 <= tmax <= 55:
-            log.warning("cptec %s %s: max=%s fora de faixa, descartado", city, day, tmax)
+            log.warning(
+                "cptec %s %s: max=%s fora de faixa, descartado", city, day, tmax
+            )
             tmax = None
         points.append(
             DailyPoint(
@@ -289,9 +309,9 @@ def fetch_cptec(city_code: int) -> list[DailyPoint]:
     return points
 
 
-def fetch_all(lat: float, lon: float, tz_name: str, city_code: int) -> tuple[
-    list[HourlyPoint], list[DailyPoint], list[str]
-]:
+def fetch_all(
+    lat: float, lon: float, tz_name: str, city_code: int
+) -> tuple[list[HourlyPoint], list[DailyPoint], list[str]]:
     """Cada fonte falha sozinha; só propaga erro se nenhuma fonte horária responder."""
     hourly: list[HourlyPoint] = []
     daily: list[DailyPoint] = []
@@ -312,7 +332,9 @@ def fetch_all(lat: float, lon: float, tz_name: str, city_code: int) -> tuple[
         else:
             hourly.extend(result)  # type: ignore[arg-type]
     if not hourly:
-        raise SourceError(f"nenhuma fonte horária respondeu (falhas: {', '.join(failures)})")
+        raise SourceError(
+            f"nenhuma fonte horária respondeu (falhas: {', '.join(failures)})"
+        )
     return hourly, daily, failures
 
 

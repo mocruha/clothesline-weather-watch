@@ -69,7 +69,9 @@ def test_missing_hourly_block_raises():
 def test_dedupe_keeps_latest_per_source_and_hour():
     points = sources.parse_open_meteo(load("open_meteo.json"))
     duplicate = points[0]
-    twin = sources.HourlyPoint(source=duplicate.source, hour=duplicate.hour, temperature_c=99.0)
+    twin = sources.HourlyPoint(
+        source=duplicate.source, hour=duplicate.hour, temperature_c=99.0
+    )
     deduped = sources.dedupe(points + [twin])
     assert len(deduped) == len(points)
     assert deduped[0].temperature_c == 99.0
@@ -84,7 +86,9 @@ def test_fetch_all_survives_one_source_failure(monkeypatch):
     monkeypatch.setattr(sources, "fetch_open_meteo", boom)
     monkeypatch.setattr(sources, "fetch_met", lambda lat, lon: good)
     monkeypatch.setattr(sources, "fetch_cptec", lambda code: [])
-    hourly, daily, failures = sources.fetch_all(-23.53, -46.79, "America/Sao_Paulo", 3656)
+    hourly, daily, failures = sources.fetch_all(
+        -23.53, -46.79, "America/Sao_Paulo", 3656
+    )
     assert len(hourly) == 72
     assert daily == []
     assert failures == ["open_meteo"]  # cptec vazio não é falha

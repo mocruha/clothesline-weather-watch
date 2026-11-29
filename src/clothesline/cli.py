@@ -19,6 +19,7 @@ class Store(Protocol):
     def has(self, key: str) -> bool: ...
     def keys(self, prefix: str) -> list[str]: ...
     def record(self, key: str, kind: str, payload: dict) -> None: ...
+    def claim(self, key: str, kind: str, payload: dict) -> bool: ...
 
 
 class MemoryStore:
@@ -36,6 +37,12 @@ class MemoryStore:
     def record(self, key: str, kind: str, payload: dict) -> None:
         self.rows[key] = {"kind": kind, "payload": payload}
 
+    def claim(self, key: str, kind: str, payload: dict) -> bool:
+        if key in self.rows:
+            return False
+        self.record(key, kind, payload)
+        return True
+
 
 class DbStore:
     def __init__(self, conn) -> None:
@@ -49,6 +56,9 @@ class DbStore:
 
     def record(self, key: str, kind: str, payload: dict) -> None:
         db.record_notification(self.conn, key, kind, payload)
+
+    def claim(self, key: str, kind: str, payload: dict) -> bool:
+        return db.claim_notification(self.conn, key, kind, payload)
 
 
 @dataclass(slots=True)
@@ -75,7 +85,9 @@ def evening_due(now_local: datetime, cfg: Config) -> bool:
     return cfg.report.evening_start_hour <= now_local.hour
 
 
-def rain_event(hours: list[score.Hour], now_local: datetime, cfg: Config) -> score.Hour | None:
+def rain_event(
+    hours: list[score.Hour], now_local: datetime, cfg: Config
+) -> score.Hour | None:
     """Primeira hora com chuva relevante nas próximas rain_alert_horizon_hours."""
     th = cfg.thresholds
     horizon = now_local + timedelta(hours=th.rain_alert_horizon_hours)
@@ -182,8 +194,10 @@ def plan(
         active = any(window.start < rain.local for window in verdict.windows)
         day_key = rain.local.date().isoformat()
         key = f"rain:{day_key}T{rain.local:%H}"
-        if active and not store.has(key) and not _alerted_recently(
-            store, day_key, rain.local, cfg
+        if (
+            active
+            and not store.has(key)
+            and not _alerted_recently(store, day_key, rain.local, cfg)
         ):
             good_from, good_until = _good_window_before(hours, rain, cfg)
             messages.append(
@@ -239,6 +253,7 @@ def run_once(
     cfg: Config | None = None,
     *,
     dry_run: bool = False,
+    no_send: bool = False,
     force_report: bool = False,
     now: datetime | None = None,
     sender: Callable[[str, str, str], None] | None = None,
@@ -279,6 +294,37 @@ def run_once(
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
     send = sender or notify.send
+    try:
+        _persist_tick(
+            cfg,
+            points,
+            dailies,
+            hours,
+            now_local,
+            force_report,
+            no_send,
+            token,
+            chat_id,
+            send,
+        )
+    except Exception as exc:
+        _heartbeat_error(exc)
+        raise
+    return 0
+
+
+def _persist_tick(
+    cfg: Config,
+    points: list,
+    dailies: list,
+    hours: list[score.Hour],
+    now_local: datetime,
+    force_report: bool,
+    no_send: bool,
+    token: str,
+    chat_id: str,
+    send: Callable[[str, str, str], None],
+) -> None:
     with db.connect() as conn:
         db.apply_migrations(conn)
         db.upsert_hourly(conn, points)
@@ -286,12 +332,7 @@ def run_once(
         db.upsert_scores(conn, score.hourly_rows(hours, cfg.thresholds))
         store = DbStore(conn)
         decision = plan(
-            cfg,
-            hours,
-            dailies,
-            now_local,
-            store,
-            force_report=force_report,
+            cfg, hours, dailies, now_local, store, force_report=force_report
         )
         db.upsert_verdict(
             conn,
@@ -301,16 +342,31 @@ def run_once(
             windows=[_window_payload(w) for w in decision.verdict.windows],
             cptec_lock=decision.verdict.cptec_lock,
         )
+        sent = 0
         for message in decision.messages:
+            if not store.claim(message.key, message.kind, message.payload):
+                continue
+            if no_send:
+                log.info("claim %s (modo mudo, sem Telegram)", message.key)
+                continue
             send(token, chat_id, message.text)
-            store.record(message.key, message.kind, message.payload)
+            sent += 1
             log.info("enviado %s", message.key)
         if not decision.messages:
             log.info("nada a enviar neste run")
         purged = db.purge_hourly(conn, cfg.retention_days)
         if purged:
             log.info("purge: %s linhas de forecast_hourly removidas", purged)
-    return 0
+        detail = f"claims={len(decision.messages)} enviados={sent}"
+        db.record_heartbeat(conn, "ok", detail)
+
+
+def _heartbeat_error(exc: Exception) -> None:
+    try:
+        with db.connect() as conn:
+            db.record_heartbeat(conn, "error", f"{type(exc).__name__}: {exc}")
+    except Exception:  # banco indisponível: o erro original já vai subir
+        log.exception("não foi possível gravar heartbeat de erro")
 
 
 def _window_payload(window: score.Window) -> dict:
@@ -339,7 +395,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="ingere de verdade e imprime a mensagem; não toca DB nem Telegram",
+        help="ingere de verdade e imprime a mensagem; não toca DB nem Telegram "
+        "(diferente de --no-send, que grava tudo no banco e só omite o envio)",
+    )
+    parser.add_argument(
+        "--no-send",
+        action="store_true",
+        help="modo mudo: grava ticks, claims e heartbeat no banco, sem enviar Telegram",
     )
     parser.add_argument(
         "--force-report",
@@ -349,9 +411,16 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     configure_logging()
     if not args.once:
-        parser.error("apenas --once é suportado; o agendamento é o cron do Actions")
+        parser.error(
+            "apenas --once é suportado; o agendamento é o systemd timer da VPS (:15/:45)"
+        )
     try:
-        return run_once(None, dry_run=args.dry_run, force_report=args.force_report)
+        return run_once(
+            None,
+            dry_run=args.dry_run,
+            no_send=args.no_send,
+            force_report=args.force_report,
+        )
     except sources.SourceError as exc:
         log.error("ingestão abortada: %s", exc)
         return 1
