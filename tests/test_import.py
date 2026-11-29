@@ -89,3 +89,20 @@ def test_malformed_csv_exits_nonzero_and_rolls_back(monkeypatch, tmp_path, capsy
             for table in TABLES
         }
     assert set(counts.values()) == {0}
+
+
+def test_db_error_rolls_back_without_printing_counts(monkeypatch, tmp_path, capsys):
+    path = _db(monkeypatch, tmp_path)
+    csv_dir = tmp_path / "csv"
+    # CSV válido no parsing, mas score vazio vira NULL e viola NOT NULL no INSERT.
+    write_csvs(csv_dir, {"day_verdict": {"score": ""}})
+    assert import_neon.main([str(csv_dir)]) != 0
+    captured = capsys.readouterr()
+    assert "inseridos" not in captured.out
+    assert "erro" in captured.err
+    with db.connect(path) as conn:
+        counts = {
+            table: conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
+            for table in TABLES
+        }
+    assert set(counts.values()) == {0}
