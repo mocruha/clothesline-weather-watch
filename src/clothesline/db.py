@@ -1,5 +1,3 @@
-"""SQLite local: migrations idempotentes e upserts append-only."""
-
 from __future__ import annotations
 
 import json
@@ -33,37 +31,27 @@ HOURLY_COLUMNS = (
     "radiation_wm2",
 )
 
-
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)
 
-
 def format_ts(value: datetime) -> str:
-    """Formato fixo do schema; converte qualquer tz-aware para UTC."""
     return value.astimezone(timezone.utc).strftime(TS_FORMAT)
-
 
 def db_path() -> str:
     path = os.environ.get("CLOTHESLINE_DB")
     if not path:
-        raise RuntimeError(
-            "CLOTHESLINE_DB ausente no ambiente (caminho do arquivo SQLite)"
-        )
+        raise RuntimeError("CLOTHESLINE_DB ausente no ambiente (caminho do arquivo SQLite)")
     return path
-
 
 def connect(path: str | None = None) -> sqlite3.Connection:
     conn = sqlite3.connect(path or db_path(), timeout=5.0)
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA busy_timeout = 5000")
     conn.execute("PRAGMA synchronous = FULL")
-    # WAL é persistente no arquivo; em :memory: o SQLite mantém "memory".
     conn.execute("PRAGMA journal_mode = WAL")
     return conn
 
-
 def apply_migrations(conn: sqlite3.Connection) -> list[str]:
-    """Roda migrations/*.sql em ordem; cada arquivo roda no máximo uma vez."""
     applied_now: list[str] = []
     conn.execute(
         "CREATE TABLE IF NOT EXISTS schema_migrations ("
@@ -84,13 +72,7 @@ def apply_migrations(conn: sqlite3.Connection) -> list[str]:
         log.info("migrations aplicadas: %s", ", ".join(applied_now))
     return applied_now
 
-
-def upsert_hourly(
-    conn: sqlite3.Connection,
-    points: Iterable[HourlyPoint],
-    *,
-    fetched_at: str | None = None,
-) -> int:
+def upsert_hourly(conn: sqlite3.Connection, points: Iterable[HourlyPoint], *, fetched_at: str | None = None,) -> int:
     fetched = fetched_at or format_ts(now_utc())
     rows = [
         (
@@ -122,13 +104,7 @@ def upsert_hourly(
     conn.commit()
     return len(rows)
 
-
-def upsert_daily(
-    conn: sqlite3.Connection,
-    points: Iterable[DailyPoint],
-    *,
-    fetched_at: str | None = None,
-) -> int:
+def upsert_daily(conn: sqlite3.Connection, points: Iterable[DailyPoint], *, fetched_at: str | None = None,) -> int:
     fetched = fetched_at or format_ts(now_utc())
     rows = [
         (
@@ -154,14 +130,7 @@ def upsert_daily(
     conn.commit()
     return len(rows)
 
-
-def upsert_scores(
-    conn: sqlite3.Connection,
-    rows: Iterable[dict[str, Any]],
-    *,
-    computed_at: str | None = None,
-) -> int:
-    """rows: hour, good, dry_rate_mm_h, vpd_kpa, precip_prob_pct, features"""
+def upsert_scores(conn: sqlite3.Connection, rows: Iterable[dict[str, Any]], *, computed_at: str | None = None,) -> int:
     computed = computed_at or format_ts(now_utc())
     payload = [
         (
@@ -189,7 +158,6 @@ def upsert_scores(
     conn.executemany(sql, payload)
     conn.commit()
     return len(payload)
-
 
 def upsert_verdict(
     conn: sqlite3.Connection,
@@ -221,18 +189,13 @@ def upsert_verdict(
     )
     conn.commit()
 
-
 def notification_sent(conn: sqlite3.Connection, key: str) -> bool:
     row = conn.execute("SELECT 1 FROM notifications WHERE key = ?", (key,)).fetchone()
     return row is not None
 
-
 def keys_with_prefix(conn: sqlite3.Connection, prefix: str) -> list[str]:
-    rows = conn.execute(
-        "SELECT key FROM notifications WHERE key LIKE ?", (prefix + "%",)
-    ).fetchall()
+    rows = conn.execute("SELECT key FROM notifications WHERE key LIKE ?", (prefix + "%",)).fetchall()
     return [row[0] for row in rows]
-
 
 def claim_notification(
     conn: sqlite3.Connection,
@@ -242,7 +205,6 @@ def claim_notification(
     *,
     sent_at: str | None = None,
 ) -> bool:
-    """Claim atômico antes do envio; True se esta execução ganhou o evento."""
     cur = conn.execute(
         "INSERT INTO notifications (key, sent_at, kind, payload) VALUES (?, ?, ?, ?) "
         "ON CONFLICT DO NOTHING",
@@ -256,7 +218,6 @@ def claim_notification(
     conn.commit()
     return cur.rowcount == 1
 
-
 def record_notification(
     conn: sqlite3.Connection,
     key: str,
@@ -267,16 +228,12 @@ def record_notification(
 ) -> None:
     claim_notification(conn, key, kind, payload, sent_at=sent_at)
 
-
-def purge_hourly(
-    conn: sqlite3.Connection, days: int, *, now: datetime | None = None
-) -> int:
+def purge_hourly(conn: sqlite3.Connection, days: int, *, now: datetime | None = None) -> int:
     cutoff = format_ts((now or now_utc()) - timedelta(days=days))
     cur = conn.execute("DELETE FROM forecast_hourly WHERE fetched_at < ?", (cutoff,))
     deleted = cur.rowcount
     conn.commit()
     return deleted
-
 
 def record_heartbeat(
     conn: sqlite3.Connection,
@@ -295,17 +252,14 @@ def record_heartbeat(
     )
     conn.commit()
 
-
 def heartbeat_ts(conn: sqlite3.Connection) -> str | None:
     row = conn.execute("SELECT ts_utc FROM heartbeat WHERE id = 1").fetchone()
     return row[0] if row else None
-
 
 def _json_default(value: Any) -> Any:
     if isinstance(value, (datetime, date)):
         return value.isoformat()
     return asdict(value) if hasattr(value, "__dataclass_fields__") else str(value)
-
 
 def main(argv: list[str] | None = None) -> int:
     import sys
@@ -323,7 +277,6 @@ def main(argv: list[str] | None = None) -> int:
         return 1
     print(f"ok: {len(applied)} migration(s) aplicada(s)")
     return 0
-
 
 if __name__ == "__main__":
     raise SystemExit(main())

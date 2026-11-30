@@ -3,17 +3,13 @@ import pytest
 from clothesline.config import load_config
 from clothesline.score import Hour
 
-
 @pytest.fixture
 def cfg():
     return load_config()
 
-
 @pytest.fixture
 def make_hours(cfg):
-    """Série sintética de Hour. `overrides` é indexado pelo offset a partir de start_hour."""
-
-    def build(
+    def build(  # overrides indexado pelo offset a partir de start_hour
         day,
         start_hour=0,
         count=24,
@@ -33,9 +29,7 @@ def make_hours(cfg):
         tz = cfg.location.tz
         from datetime import datetime, timedelta, timezone
 
-        base = datetime.combine(day, datetime.min.time(), tzinfo=tz) + timedelta(
-            hours=start_hour
-        )
+        base = datetime.combine(day, datetime.min.time(), tzinfo=tz) + timedelta(hours=start_hour)
         overrides = overrides or {}
         hours = []
         for offset in range(count):

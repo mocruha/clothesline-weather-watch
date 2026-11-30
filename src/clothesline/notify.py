@@ -1,5 +1,3 @@
-"""Envio pelo Telegram: retry em 5xx/timeout, falha alta em 4xx."""
-
 from __future__ import annotations
 
 import logging
@@ -14,10 +12,8 @@ MAX_TEXT = 4096
 TIMEOUT_S = 20.0
 RETRY_BACKOFF_S = (1.0, 3.0)
 
-
 class NotifyError(RuntimeError):
-    """Telegram recusou a mensagem; a chave de dedup NÃO deve ser gravada."""
-
+    pass
 
 def send(token: str, chat_id: str, text: str, *, parse_mode: str = "Markdown") -> None:
     if not token or not chat_id:
@@ -38,16 +34,10 @@ def send(token: str, chat_id: str, text: str, *, parse_mode: str = "Markdown") -
             if resp.status_code < 400:
                 return
             if resp.status_code < 500:
-                raise NotifyError(
-                    f"telegram HTTP {resp.status_code}: {resp.text[:300]}"
-                )
+                raise NotifyError(f"telegram HTTP {resp.status_code}: {resp.text[:300]}")
             problem = NotifyError(f"telegram HTTP {resp.status_code}")
         if retry:
-            log.warning(
-                "telegram: %s — retry em %ss", problem, RETRY_BACKOFF_S[attempt]
-            )
+            log.warning("telegram: %s — retry em %ss", problem, RETRY_BACKOFF_S[attempt])
             time.sleep(RETRY_BACKOFF_S[attempt])
         else:
-            raise NotifyError(
-                f"telegram: falhou após {attempts} tentativas ({problem})"
-            )
+            raise NotifyError(f"telegram: falhou após {attempts} tentativas ({problem})")

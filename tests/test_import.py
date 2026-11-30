@@ -6,7 +6,6 @@ from scripts import import_neon
 
 TABLES = import_neon.TABLES
 
-
 def write_csvs(directory: Path, row_overrides=None):
     directory.mkdir(parents=True, exist_ok=True)
     row_overrides = row_overrides or {}
@@ -55,14 +54,12 @@ def write_csvs(directory: Path, row_overrides=None):
             row.update(row_overrides.get(table, {}))
             writer.writerow(row)
 
-
 def _db(monkeypatch, tmp_path):
     path = tmp_path / "clothesline.db"
     monkeypatch.setenv("CLOTHESLINE_DB", str(path))
     with db.connect() as conn:
         db.apply_migrations(conn)
     return path
-
 
 def test_import_twice_has_same_counts(monkeypatch, tmp_path, capsys):
     _db(monkeypatch, tmp_path)
@@ -76,7 +73,6 @@ def test_import_twice_has_same_counts(monkeypatch, tmp_path, capsys):
     assert "notifications: inseridos=0 ignorados=1" in second
     assert "forecast_hourly: inseridos=0 ignorados=1" in second
 
-
 def test_malformed_csv_exits_nonzero_and_rolls_back(monkeypatch, tmp_path, capsys):
     path = _db(monkeypatch, tmp_path)
     csv_dir = tmp_path / "csv"
@@ -84,25 +80,17 @@ def test_malformed_csv_exits_nonzero_and_rolls_back(monkeypatch, tmp_path, capsy
     assert import_neon.main([str(csv_dir)]) != 0
     assert "erro" in capsys.readouterr().err
     with db.connect(path) as conn:
-        counts = {
-            table: conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
-            for table in TABLES
-        }
+        counts = {table: conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in TABLES}
     assert set(counts.values()) == {0}
-
 
 def test_db_error_rolls_back_without_printing_counts(monkeypatch, tmp_path, capsys):
     path = _db(monkeypatch, tmp_path)
     csv_dir = tmp_path / "csv"
-    # CSV válido no parsing, mas score vazio vira NULL e viola NOT NULL no INSERT.
     write_csvs(csv_dir, {"day_verdict": {"score": ""}})
     assert import_neon.main([str(csv_dir)]) != 0
     captured = capsys.readouterr()
     assert "inseridos" not in captured.out
     assert "erro" in captured.err
     with db.connect(path) as conn:
-        counts = {
-            table: conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0]
-            for table in TABLES
-        }
+        counts = {table: conn.execute(f"SELECT count(*) FROM {table}").fetchone()[0] for table in TABLES}
     assert set(counts.values()) == {0}
