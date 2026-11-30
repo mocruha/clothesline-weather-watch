@@ -105,25 +105,25 @@ def test_hourly_rows_carry_features(cfg, make_hours):
     assert set(rows[0]["features"]) >= {"vpd_kpa", "et0_mm", "is_day", "sources"}
     assert rows[0]["features"]["is_day"] is False
 
-def test_new_rain_codes_lock_the_day(cfg, make_hours):
-    hours = make_hours(DAY, count=24, vpd=1.2, et0=0.6)
-    for code in ["pc", "ch", "cv", "t", "pm", "npm", "npt", "npn", "npp", "ppt", "ppm", "ppn",]:
-        cptec = DailyPoint(city_code=3656, day=DAY, condicao=code)
-        verdict = score.day_verdict(hours, DAY, cfg, cptec)
-        assert verdict.cptec_lock is True, code
-        assert verdict.score == 100 - int(cfg.thresholds.cptec_lock_penalty), code
+LOCKING_CODES = ["pc", "ch", "cv", "t", "pm", "npm", "npt", "npn", "npp", "ppt", "ppm", "ppn"]
 
-def test_clear_codes_do_not_lock(cfg, make_hours):
+@pytest.mark.parametrize("code", LOCKING_CODES)
+def test_new_rain_codes_lock_the_day(cfg, make_hours, code):
     hours = make_hours(DAY, count=24, vpd=1.2, et0=0.6)
-    for code in ["cl", "pn", "ps"]:
-        cptec = DailyPoint(city_code=3656, day=DAY, condicao=code)
-        assert score.day_verdict(hours, DAY, cfg, cptec).cptec_lock is False, code
+    verdict = score.day_verdict(hours, DAY, cfg, DailyPoint(city_code=3656, day=DAY, condicao=code))
+    assert verdict.cptec_lock is True
+    assert verdict.score == 100 - int(cfg.thresholds.cptec_lock_penalty)
 
-def test_new_period_codes_map_and_prune(cfg, make_hours):
-    assert score.cptec_period("pm", cfg) == (True, "manhã")
-    assert score.cptec_period("npt", cfg) == (True, "tarde")
-    assert score.cptec_period("npn", cfg) == (True, "noite")
-    assert score.cptec_period("pc", cfg) == (True, None)
+@pytest.mark.parametrize("code", ["cl", "pn", "ps"])
+def test_clear_codes_do_not_lock(cfg, make_hours, code):
+    hours = make_hours(DAY, count=24, vpd=1.2, et0=0.6)
+    assert score.day_verdict(hours, DAY, cfg, DailyPoint(city_code=3656, day=DAY, condicao=code)).cptec_lock is False
+
+@pytest.mark.parametrize(("code", "period"), [("pm", "manhã"), ("npt", "tarde"), ("npn", "noite"), ("pc", None)])
+def test_period_codes_map(cfg, code, period):
+    assert score.cptec_period(code, cfg) == (True, period)
+
+def test_morning_lock_prunes_window_and_notes(cfg, make_hours):
     overrides = {i: {"prob": 85.0} for i in list(range(0, 8)) + list(range(15, 24))}
     hours = make_hours(DAY, count=24, vpd=1.2, et0=0.5, overrides=overrides)
     cptec = DailyPoint(city_code=3656, day=DAY, condicao="npm")

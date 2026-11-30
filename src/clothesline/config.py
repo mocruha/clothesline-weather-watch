@@ -84,10 +84,7 @@ def load_config(path: Path | None = None) -> Config:
         location=Location(**raw["location"]),
         thresholds=Thresholds(**raw["thresholds"]),
         cptec=CptecRules(
-            rain_codes=tuple(cptec_raw["rain_codes"]),
-            morning_codes=tuple(cptec_raw["morning_codes"]),
-            afternoon_codes=tuple(cptec_raw["afternoon_codes"]),
-            night_codes=tuple(cptec_raw["night_codes"]),
+            **{k: tuple(cptec_raw[k]) for k in ("rain_codes", "morning_codes", "afternoon_codes", "night_codes")},
             afternoon_start_hour=int(cptec_raw["afternoon_start_hour"]),
         ),
         report=ReportWindow(**raw["report"]),

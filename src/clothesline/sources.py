@@ -38,6 +38,21 @@ RANGES = {  # fora da faixa física o campo é descartado com warning, nunca vir
     "radiation_wm2": (0.0, 1400.0),
 }
 
+# atributo de HourlyPoint -> (coluna da API, chave de RANGES)
+OM_FIELDS = {
+    "temperature_c": ("temperature_2m", "temperature_c"),
+    "humidity_pct": ("relative_humidity_2m", "humidity_pct"),
+    "precip_mm": ("precipitation", "precip_mm"),
+    "precip_prob_pct": ("precipitation_probability", "precip_prob_pct"),
+    "wind_kmh": ("wind_speed_10m", "wind_kmh"),
+    "gust_kmh": ("wind_gusts_10m", "gust_kmh"),
+    "uv_index": ("uv_index", "uv_index"),
+    "cloud_pct": ("cloud_cover", "cloud_pct"),
+    "vpd_kpa": ("vapour_pressure_deficit", "vpd_kpa"),
+    "et0_mm": ("et0_fao_evapotranspiration", "et0_mm"),
+    "radiation_wm2": ("shortwave_radiation", "radiation_wm2"),
+}
+
 class SourceError(RuntimeError):
     pass
 
@@ -133,30 +148,8 @@ def parse_open_meteo(payload: dict[str, Any]) -> list[HourlyPoint]:
     points: list[HourlyPoint] = []
     for idx, ts in enumerate(times):
         ctx = f"open_meteo {ts}"
-        et0 = _ranged(_at(cols, "et0_fao_evapotranspiration", idx), "et0_mm", ctx)
-        point = HourlyPoint(
-            source="open_meteo",
-            hour=_parse_local(ts, tz),
-            temperature_c=_ranged(
-                _at(cols, "temperature_2m", idx), "temperature_c", ctx
-            ),
-            humidity_pct=_ranged(
-                _at(cols, "relative_humidity_2m", idx), "humidity_pct", ctx
-            ),
-            precip_mm=_ranged(_at(cols, "precipitation", idx), "precip_mm", ctx),
-            precip_prob_pct=_ranged(
-                _at(cols, "precipitation_probability", idx), "precip_prob_pct", ctx
-            ),
-            wind_kmh=_ranged(_at(cols, "wind_speed_10m", idx), "wind_kmh", ctx),
-            gust_kmh=_ranged(_at(cols, "wind_gusts_10m", idx), "gust_kmh", ctx),
-            uv_index=_ranged(_at(cols, "uv_index", idx), "uv_index", ctx),
-            cloud_pct=_ranged(_at(cols, "cloud_cover", idx), "cloud_pct", ctx),
-            vpd_kpa=_ranged(_at(cols, "vapour_pressure_deficit", idx), "vpd_kpa", ctx),
-            et0_mm=et0,
-            radiation_wm2=_ranged(
-                _at(cols, "shortwave_radiation", idx), "radiation_wm2", ctx
-            ),
-        )
+        values = {attr: _ranged(_at(cols, src, idx), rng, ctx) for attr, (src, rng) in OM_FIELDS.items()}
+        point = HourlyPoint(source="open_meteo", hour=_parse_local(ts, tz), **values)
         if point.temperature_c is None:
             log.warning("%s: sem temperatura, linha descartada", ctx)
             continue
@@ -222,23 +215,18 @@ def parse_cptec(payload: dict[str, Any]) -> list[DailyPoint]:
         if not day_raw:
             continue
         day = datetime.strptime(str(day_raw)[:10], "%Y-%m-%d").date()
-        tmin = _num(row.get("min"))
-        tmax = _num(row.get("max"))
-        if tmin is not None and not -20 <= tmin <= 55:
-            log.warning("cptec %s %s: min=%s fora de faixa, descartado", city, day, tmin)
-            tmin = None
-        if tmax is not None and not -20 <= tmax <= 55:
-            log.warning("cptec %s %s: max=%s fora de faixa, descartado", city, day, tmax)
-            tmax = None
+        lo, hi = RANGES["temperature_c"]
+        temps = [_num(row.get(f)) for f in ("min", "max")]
+        for idx, field in enumerate(("min", "max")):
+            if temps[idx] is not None and not lo <= temps[idx] <= hi:
+                log.warning("cptec %s %s: %s=%s fora de faixa, descartado", city, day, field, temps[idx])
+                temps[idx] = None
+        tmin, tmax = temps
         points.append(
             DailyPoint(
-                city_code=0,
-                day=day,
-                condicao=(row.get("condicao") or None),
-                condicao_desc=(row.get("condicao_desc") or None),
-                tmin_c=tmin,
-                tmax_c=tmax,
-                indice_uv=_num(row.get("indice_uv")),
+                city_code=0, day=day, condicao=row.get("condicao") or None,
+                condicao_desc=row.get("condicao_desc") or None, tmin_c=tmin,
+                tmax_c=tmax, indice_uv=_num(row.get("indice_uv")),
             )
         )
     if not points:
