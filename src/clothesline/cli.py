@@ -112,55 +112,29 @@ def plan(
         tomorrow_verdict = score.day_verdict(hours, tomorrow, cfg, cptec_tomorrow)
     messages: list[Message] = []
 
-    if morning_due(now_local, cfg) or force_report:
-        key = f"report:{today.isoformat()}"
-        if not store.has(key):
-            messages.append(
-                Message(
-                    key=key,
-                    kind="report",
-                    text=report.render_report(
-                        verdict,
-                        cfg,
-                        tomorrow=tomorrow_verdict,
-                    ),
-                    payload={
-                        "day": today.isoformat(),
-                        "score": verdict.score,
-                        "label": verdict.label,
-                        "windows": len(verdict.windows),
-                        "tomorrow_score": (
-                            tomorrow_verdict.score if tomorrow_verdict else None
-                        ),
-                    },
-                )
+    payload = {
+        "day": today.isoformat(),
+        "score": verdict.score,
+        "label": verdict.label,
+        "windows": len(verdict.windows),
+        "tomorrow_score": tomorrow_verdict.score if tomorrow_verdict else None,
+    }
+    for due, prefix, evening in (
+        (morning_due(now_local, cfg), "report", False),
+        (evening_due(now_local, cfg), "report-evening", True),
+    ):
+        key = f"{prefix}:{today.isoformat()}"
+        if not (due or force_report) or store.has(key):
+            continue
+        extra = {"evening": True, "now_local": now_local} if evening else {}
+        messages.append(
+            Message(
+                key=key,
+                kind="report",
+                text=report.render_report(verdict, cfg, tomorrow=tomorrow_verdict, **extra),
+                payload=payload,
             )
-
-    if evening_due(now_local, cfg) or force_report:
-        key = f"report-evening:{today.isoformat()}"
-        if not store.has(key):
-            messages.append(
-                Message(
-                    key=key,
-                    kind="report",
-                    text=report.render_report(
-                        verdict,
-                        cfg,
-                        tomorrow=tomorrow_verdict,
-                        evening=True,
-                        now_local=now_local,
-                    ),
-                    payload={
-                        "day": today.isoformat(),
-                        "score": verdict.score,
-                        "label": verdict.label,
-                        "windows": len(verdict.windows),
-                        "tomorrow_score": (
-                            tomorrow_verdict.score if tomorrow_verdict else None
-                        ),
-                    },
-                )
-            )
+        )
 
     rain = rain_event(hours, now_local, cfg)
     if rain is not None:
