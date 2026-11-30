@@ -6,7 +6,7 @@ import os
 import sqlite3
 from dataclasses import asdict
 from datetime import date, datetime, timedelta, timezone
-from typing import Any, Iterable
+from typing import Any, Iterable, Sequence
 
 from clothesline.config import REPO_ROOT
 from clothesline.sources import DailyPoint, HourlyPoint
@@ -30,6 +30,9 @@ HOURLY_COLUMNS = (
     "et0_mm",
     "radiation_wm2",
 )
+DAILY_COLUMNS = ("city_code", "day", "fetched_at", "condicao", "condicao_desc", "tmin_c", "tmax_c", "indice_uv")
+SCORE_COLUMNS = ("hour", "computed_at", "good", "dry_rate_mm_h", "vpd_kpa", "precip_prob_pct", "features")
+VERDICT_COLUMNS = ("day", "computed_at", "score", "label", "windows", "cptec_lock")
 
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)
@@ -72,92 +75,63 @@ def apply_migrations(conn: sqlite3.Connection) -> list[str]:
         log.info("migrations aplicadas: %s", ", ".join(applied_now))
     return applied_now
 
+def _upsert(
+    conn: sqlite3.Connection,
+    table: str,
+    columns: Sequence[str],
+    rows: Iterable[tuple],
+    *,
+    conflict: str = "",
+    update: Sequence[str] = (),
+) -> int:
+    rows = list(rows)
+    if not rows:
+        return 0
+    placeholders = ", ".join(["?"] * len(columns))
+    sql = f"INSERT INTO {table} ({', '.join(columns)}) VALUES ({placeholders})"
+    if update:
+        sql += f" ON CONFLICT ({conflict}) DO UPDATE SET "
+        sql += ", ".join(f"{c} = excluded.{c}" for c in update)
+    else:
+        sql += " ON CONFLICT DO NOTHING"
+    conn.executemany(sql, rows)
+    conn.commit()
+    return len(rows)
+
 def upsert_hourly(conn: sqlite3.Connection, points: Iterable[HourlyPoint], *, fetched_at: str | None = None,) -> int:
     fetched = fetched_at or format_ts(now_utc())
     rows = [
         (
-            p.source,
-            format_ts(p.hour),
-            fetched,
-            p.temperature_c,
-            p.humidity_pct,
-            p.precip_mm,
-            p.precip_prob_pct,
-            p.wind_kmh,
-            p.gust_kmh,
-            p.uv_index,
-            p.cloud_pct,
-            p.vpd_kpa,
-            p.et0_mm,
-            p.radiation_wm2,
+            fetched, p.source, format_ts(p.hour), p.temperature_c, p.humidity_pct, p.precip_mm,
+            p.precip_prob_pct, p.wind_kmh, p.gust_kmh, p.uv_index, p.cloud_pct, p.vpd_kpa,
+            p.et0_mm, p.radiation_wm2,
         )
         for p in points
     ]
-    if not rows:
-        return 0
-    placeholders = ", ".join(["?"] * (len(HOURLY_COLUMNS) + 1))
-    sql = (
-        f"INSERT INTO forecast_hourly (fetched_at, {', '.join(HOURLY_COLUMNS)}) "
-        f"VALUES ({placeholders}) ON CONFLICT DO NOTHING"
-    )
-    conn.executemany(sql, rows)
-    conn.commit()
-    return len(rows)
+    return _upsert(conn, "forecast_hourly", ("fetched_at",) + HOURLY_COLUMNS, rows)
 
 def upsert_daily(conn: sqlite3.Connection, points: Iterable[DailyPoint], *, fetched_at: str | None = None,) -> int:
     fetched = fetched_at or format_ts(now_utc())
     rows = [
         (
-            p.city_code,
-            p.day.isoformat(),
-            fetched,
-            p.condicao,
-            p.condicao_desc,
-            p.tmin_c,
-            p.tmax_c,
-            p.indice_uv,
+            p.city_code, p.day.isoformat(), fetched, p.condicao, p.condicao_desc,
+            p.tmin_c, p.tmax_c, p.indice_uv,
         )
         for p in points
     ]
-    if not rows:
-        return 0
-    sql = (
-        "INSERT INTO forecast_daily_cptec "
-        "(city_code, day, fetched_at, condicao, condicao_desc, tmin_c, tmax_c, indice_uv) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING"
-    )
-    conn.executemany(sql, rows)
-    conn.commit()
-    return len(rows)
+    return _upsert(conn, "forecast_daily_cptec", DAILY_COLUMNS, rows)
 
 def upsert_scores(conn: sqlite3.Connection, rows: Iterable[dict[str, Any]], *, computed_at: str | None = None,) -> int:
     computed = computed_at or format_ts(now_utc())
     payload = [
         (
-            format_ts(r["hour"]),
-            computed,
-            bool(r["good"]),
-            r.get("dry_rate_mm_h"),
-            r.get("vpd_kpa"),
-            r.get("precip_prob_pct"),
+            format_ts(r["hour"]), computed, bool(r["good"]), r.get("dry_rate_mm_h"),
+            r.get("vpd_kpa"), r.get("precip_prob_pct"),
             json.dumps(r["features"], default=_json_default),
         )
         for r in rows
     ]
-    if not payload:
-        return 0
-    sql = (
-        "INSERT INTO hourly_score "
-        "(hour, computed_at, good, dry_rate_mm_h, vpd_kpa, precip_prob_pct, features) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?) "
-        "ON CONFLICT (hour) DO UPDATE SET computed_at = excluded.computed_at, "
-        "good = excluded.good, dry_rate_mm_h = excluded.dry_rate_mm_h, "
-        "vpd_kpa = excluded.vpd_kpa, precip_prob_pct = excluded.precip_prob_pct, "
-        "features = excluded.features"
-    )
-    conn.executemany(sql, payload)
-    conn.commit()
-    return len(payload)
+    return _upsert(conn, "hourly_score", SCORE_COLUMNS, payload, conflict="hour", update=SCORE_COLUMNS[1:])
 
 def upsert_verdict(
     conn: sqlite3.Connection,
@@ -169,25 +143,19 @@ def upsert_verdict(
     cptec_lock: bool,
     computed_at: str | None = None,
 ) -> None:
-    sql = (
-        "INSERT INTO day_verdict (day, computed_at, score, label, windows, cptec_lock) "
-        "VALUES (?, ?, ?, ?, ?, ?) "
-        "ON CONFLICT (day) DO UPDATE SET computed_at = excluded.computed_at, "
-        "score = excluded.score, label = excluded.label, "
-        "windows = excluded.windows, cptec_lock = excluded.cptec_lock"
+    _upsert(
+        conn,
+        "day_verdict",
+        VERDICT_COLUMNS,
+        [
+            (
+                day.isoformat(), computed_at or format_ts(now_utc()), score, label,
+                json.dumps(windows, default=_json_default), bool(cptec_lock),
+            )
+        ],
+        conflict="day",
+        update=VERDICT_COLUMNS[1:],
     )
-    conn.execute(
-        sql,
-        (
-            day.isoformat(),
-            computed_at or format_ts(now_utc()),
-            score,
-            label,
-            json.dumps(windows, default=_json_default),
-            bool(cptec_lock),
-        ),
-    )
-    conn.commit()
 
 def notification_sent(conn: sqlite3.Connection, key: str) -> bool:
     row = conn.execute("SELECT 1 FROM notifications WHERE key = ?", (key,)).fetchone()
