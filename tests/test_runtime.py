@@ -19,14 +19,14 @@ def test_two_ticks_same_day_claim_once_and_send_once(tmp_path, monkeypatch, cfg)
     def sender(token, chat_id, text):
         sent.append(text)
 
-    first = cli.run_once(cfg, now=datetime(2026, 11, 25, 12, 30, tzinfo=timezone.utc), sender=sender,)
-    second = cli.run_once(cfg, now=datetime(2026, 11, 25, 12, 55, tzinfo=timezone.utc), sender=sender,)
+    first = cli.run_once(cfg, now=datetime(2026, 11, 25, 12, 30, tzinfo=timezone.utc), sender=sender)
+    second = cli.run_once(cfg, now=datetime(2026, 11, 25, 12, 55, tzinfo=timezone.utc), sender=sender)
     assert (first, second) == (0, 0)
     assert len(sent) == 1
     with db.connect() as conn:
         reports = conn.execute(
             "SELECT count(*) FROM notifications WHERE key = ?",
-            ("report:2026-11-25",),
+            ("report:2026-11-25",)
         ).fetchone()[0]
         heartbeat = conn.execute("SELECT status FROM heartbeat WHERE id = 1").fetchone()
     assert reports == 1
@@ -39,7 +39,7 @@ def test_no_send_persists_claims_without_calling_sender(tmp_path, monkeypatch, c
     def forbidden(*args, **kwargs):
         raise AssertionError("--no-send não pode chamar o Telegram")
 
-    code = cli.run_once(cfg, no_send=True, now=datetime(2026, 11, 25, 12, 30, tzinfo=timezone.utc), sender=forbidden,)
+    code = cli.run_once(cfg, no_send=True, now=datetime(2026, 11, 25, 12, 30, tzinfo=timezone.utc), sender=forbidden)
     assert code == 0
     with db.connect() as conn:
         rows = conn.execute("SELECT key FROM notifications").fetchall()
@@ -51,7 +51,7 @@ def test_day_key_uses_sao_paulo_date(cfg, make_hours):
     # 23:30 local do dia 25 já é dia 26 em UTC; a chave fica no dia 25
     night = make_hours(DAY, count=72, vpd=1.2, et0=0.6)
     store = MemoryStore()
-    decision = plan(cfg, night, [], datetime(2026, 11, 25, 23, 30, tzinfo=cfg.location.tz), store,)
+    decision = plan(cfg, night, [], datetime(2026, 11, 25, 23, 30, tzinfo=cfg.location.tz), store)
     assert [m.key for m in decision.messages] == ["report-evening:2026-11-25"]
 
     after = int((datetime(2026, 11, 26, 0, 10, tzinfo=cfg.location.tz)).timestamp())
@@ -61,7 +61,7 @@ def test_day_key_uses_sao_paulo_date(cfg, make_hours):
         [],
         datetime.fromtimestamp(after, tz=cfg.location.tz),
         MemoryStore(),
-        force_report=True,
+        force_report=True
     )
     assert [m.key for m in decision.messages] == ["report:2026-11-26", "report-evening:2026-11-26",]
 
@@ -73,7 +73,7 @@ def test_heartbeat_records_error_on_failure(tmp_path, monkeypatch, cfg):
         raise RuntimeError("telegram fora")
 
     try:
-        cli.run_once(cfg, now=datetime(2026, 11, 25, 12, 30, tzinfo=timezone.utc), sender=broken,)
+        cli.run_once(cfg, now=datetime(2026, 11, 25, 12, 30, tzinfo=timezone.utc), sender=broken)
     except RuntimeError:
         pass
     else:

@@ -100,7 +100,7 @@ def plan(
     now_local: datetime,
     store: Store,
     *,
-    force_report: bool = False,
+    force_report: bool = False
 ) -> Decision:
     today = now_local.date()
     cptec_today = next((d for d in dailies if d.day == today), None)
@@ -121,7 +121,7 @@ def plan(
     }
     for due, prefix, evening in (
         (morning_due(now_local, cfg), "report", False),
-        (evening_due(now_local, cfg), "report-evening", True),
+        (evening_due(now_local, cfg), "report-evening", True)
     ):
         key = f"{prefix}:{today.isoformat()}"
         if not (due or force_report) or store.has(key):
@@ -132,7 +132,7 @@ def plan(
                 key=key,
                 kind="report",
                 text=report.render_report(verdict, cfg, tomorrow=tomorrow_verdict, **extra),
-                payload=payload,
+                payload=payload
             )
         )
 
@@ -151,13 +151,13 @@ def plan(
                         cfg=cfg,
                         first_rain=rain,
                         good_from=good_from,
-                        good_until=good_until,
+                        good_until=good_until
                     ),
                     payload={
                         "rain_at": rain.local.isoformat(),
                         "prob": score.precip_prob(rain, cfg.thresholds),
                         "mm": rain.precip_mm,
-                    },
+                    }
                 )
             )
 
@@ -193,7 +193,7 @@ def run_once(
     force_report: bool = False,
     now: datetime | None = None,
     sender: Callable[[str, str, str], None] | None = None,
-    out: Callable[[str], None] = print,
+    out: Callable[[str], None] = print
 ) -> int:
     cfg = cfg or load_config()
     now_utc = now or datetime.now(timezone.utc)
@@ -203,16 +203,14 @@ def run_once(
     raw_points, dailies, failures = sources.fetch_all(loc.latitude, loc.longitude, loc.timezone, loc.cptec_city_code)
     points = sources.dedupe(raw_points)
     hours = score.combine(points, cfg)
+    sources_seen = ", ".join(sorted({p.source for p in points}))
     log.info(
         "ingestão: %s horas de %s, %s dias CPTEC, falhas: %s",
-        len(hours),
-        ", ".join(sorted({p.source for p in points})),
-        len(dailies),
-        ", ".join(failures) or "nenhuma",
+        len(hours), sources_seen, len(dailies), ", ".join(failures) or "nenhuma"
     )
 
     if dry_run:
-        decision = plan(cfg, hours, dailies, now_local, MemoryStore(), force_report=True,)
+        decision = plan(cfg, hours, dailies, now_local, MemoryStore(), force_report=True)
         for message in decision.messages:
             out(f"--- {message.kind} [{message.key}]")
             out(message.text)
@@ -222,56 +220,38 @@ def run_once(
     chat_id = os.environ.get("TELEGRAM_CHAT_ID", "")
     send = sender or notify.send
     try:
-        _persist_tick(cfg, points, dailies, hours, now_local, force_report, no_send, token, chat_id, send,)
+        with db.connect() as conn:
+            db.apply_migrations(conn)
+            db.upsert_hourly(conn, points)
+            db.upsert_daily(conn, dailies)
+            db.upsert_scores(conn, score.hourly_rows(hours, cfg.thresholds))
+            store = DbStore(conn)
+            decision = plan(cfg, hours, dailies, now_local, store, force_report=force_report)
+            db.upsert_verdict(
+                conn, day=decision.verdict.day, score=decision.verdict.score,
+                label=decision.verdict.label, cptec_lock=decision.verdict.cptec_lock,
+                windows=[_window_payload(w) for w in decision.verdict.windows]
+            )
+            sent = 0
+            for message in decision.messages:
+                if not store.claim(message.key, message.kind, message.payload):
+                    continue
+                if no_send:
+                    log.info("claim %s (modo mudo, sem Telegram)", message.key)
+                    continue
+                send(token, chat_id, message.text)
+                sent += 1
+                log.info("enviado %s", message.key)
+            if not decision.messages:
+                log.info("nada a enviar neste run")
+            purged = db.purge_hourly(conn, cfg.retention_days)
+            if purged:
+                log.info("purge: %s linhas de forecast_hourly removidas", purged)
+            db.record_heartbeat(conn, "ok", f"claims={len(decision.messages)} enviados={sent}")
     except Exception as exc:
         _heartbeat_error(exc)
         raise
     return 0
-
-def _persist_tick(
-    cfg: Config,
-    points: list,
-    dailies: list,
-    hours: list[score.Hour],
-    now_local: datetime,
-    force_report: bool,
-    no_send: bool,
-    token: str,
-    chat_id: str,
-    send: Callable[[str, str, str], None],
-) -> None:
-    with db.connect() as conn:
-        db.apply_migrations(conn)
-        db.upsert_hourly(conn, points)
-        db.upsert_daily(conn, dailies)
-        db.upsert_scores(conn, score.hourly_rows(hours, cfg.thresholds))
-        store = DbStore(conn)
-        decision = plan(cfg, hours, dailies, now_local, store, force_report=force_report)
-        db.upsert_verdict(
-            conn,
-            day=decision.verdict.day,
-            score=decision.verdict.score,
-            label=decision.verdict.label,
-            windows=[_window_payload(w) for w in decision.verdict.windows],
-            cptec_lock=decision.verdict.cptec_lock,
-        )
-        sent = 0
-        for message in decision.messages:
-            if not store.claim(message.key, message.kind, message.payload):
-                continue
-            if no_send:
-                log.info("claim %s (modo mudo, sem Telegram)", message.key)
-                continue
-            send(token, chat_id, message.text)
-            sent += 1
-            log.info("enviado %s", message.key)
-        if not decision.messages:
-            log.info("nada a enviar neste run")
-        purged = db.purge_hourly(conn, cfg.retention_days)
-        if purged:
-            log.info("purge: %s linhas de forecast_hourly removidas", purged)
-        detail = f"claims={len(decision.messages)} enviados={sent}"
-        db.record_heartbeat(conn, "ok", detail)
 
 def _heartbeat_error(exc: Exception) -> None:
     try:
@@ -303,24 +283,24 @@ def main(argv: list[str] | None = None) -> int:
         "--dry-run",
         action="store_true",
         help="ingere de verdade e imprime a mensagem; não toca DB nem Telegram "
-        "(diferente de --no-send, que grava tudo no banco e só omite o envio)",
+        "(diferente de --no-send, que grava tudo no banco e só omite o envio)"
     )
     parser.add_argument(
         "--no-send",
         action="store_true",
-        help="modo mudo: grava ticks, claims e heartbeat no banco, sem enviar Telegram",
+        help="modo mudo: grava ticks, claims e heartbeat no banco, sem enviar Telegram"
     )
     parser.add_argument(
         "--force-report",
         action="store_true",
-        help="envia os relatórios (manhã e tarde) mesmo fora das janelas (teste manual)",
+        help="envia os relatórios (manhã e tarde) mesmo fora das janelas (teste manual)"
     )
     args = parser.parse_args(argv)
     configure_logging()
     if not args.once:
         parser.error("apenas --once é suportado; o agendamento é o systemd timer da VPS (:15/:45)")
     try:
-        return run_once(None, dry_run=args.dry_run, no_send=args.no_send, force_report=args.force_report,)
+        return run_once(None, dry_run=args.dry_run, no_send=args.no_send, force_report=args.force_report)
     except sources.SourceError as exc:
         log.error("ingestão abortada: %s", exc)
         return 1

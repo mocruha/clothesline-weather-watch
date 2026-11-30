@@ -23,7 +23,7 @@ def test_heartbeat_fresh_and_old():
     assert watchdog.heartbeat_fresh(NOW, None) is False
 
 def test_watchdog_all_ok(tmp_path, monkeypatch, capsys):
-    _fresh_db(tmp_path, monkeypatch, reports=("report:2026-11-25", "report-evening:2026-11-24"),)
+    _fresh_db(tmp_path, monkeypatch, reports=("report:2026-11-25", "report-evening:2026-11-24"))
     assert watchdog.run(now=NOW) == 0
     out = capsys.readouterr().out
     assert "✅ heartbeat" in out
@@ -34,7 +34,7 @@ def test_watchdog_old_heartbeat(tmp_path, monkeypatch, capsys):
         tmp_path,
         monkeypatch,
         age=timedelta(hours=2),
-        reports=("report:2026-11-25", "report-evening:2026-11-24"),
+        reports=("report:2026-11-25", "report-evening:2026-11-24")
     )
     assert watchdog.run(now=NOW) != 0
     assert "❌ heartbeat" in capsys.readouterr().out

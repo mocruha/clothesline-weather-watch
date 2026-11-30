@@ -67,6 +67,11 @@ def _mean(values: Iterable[float | None]) -> float | None:
     present = [v for v in values if v is not None]
     return sum(present) / len(present) if present else None
 
+MEAN_FIELDS = (
+    "temperature_c", "humidity_pct", "precip_mm", "precip_prob_pct", "wind_kmh",
+    "gust_kmh", "uv_index", "cloud_pct", "vpd_kpa", "et0_mm",
+)
+
 def combine(points: Iterable[HourlyPoint], cfg: Config) -> list[Hour]:
     th = cfg.thresholds
     groups: dict[datetime, list[HourlyPoint]] = {}
@@ -75,28 +80,15 @@ def combine(points: Iterable[HourlyPoint], cfg: Config) -> list[Hour]:
     hours: list[Hour] = []
     for stamp in sorted(groups):
         group = groups[stamp]
-        temperature_c = _mean(p.temperature_c for p in group)
-        humidity_pct = _mean(p.humidity_pct for p in group)
-        vpd = _mean(p.vpd_kpa for p in group)
-        if vpd is None and temperature_c is not None and humidity_pct is not None:
-            vpd = vpd_from(temperature_c, humidity_pct)
+        values = {f: _mean(getattr(p, f) for p in group) for f in MEAN_FIELDS}
+        if values["vpd_kpa"] is None and values["temperature_c"] is not None and values["humidity_pct"] is not None:
+            values["vpd_kpa"] = vpd_from(values["temperature_c"], values["humidity_pct"])
         local = stamp.astimezone(cfg.location.tz)
         hours.append(
             Hour(
-                hour=stamp,
-                local=local,
-                temperature_c=temperature_c,
-                humidity_pct=humidity_pct,
-                precip_mm=_mean(p.precip_mm for p in group),
-                precip_prob_pct=_mean(p.precip_prob_pct for p in group),
-                wind_kmh=_mean(p.wind_kmh for p in group),
-                gust_kmh=_mean(p.gust_kmh for p in group),
-                uv_index=_mean(p.uv_index for p in group),
-                cloud_pct=_mean(p.cloud_pct for p in group),
-                vpd_kpa=vpd,
-                et0_mm=_mean(p.et0_mm for p in group),
+                hour=stamp, local=local, **values,
                 is_day=th.day_start_hour <= local.hour < th.day_end_hour,
-                sources=tuple(sorted(p.source for p in group)),
+                sources=tuple(sorted(p.source for p in group))
             )
         )
     return hours
@@ -166,7 +158,7 @@ def windows(hours: Sequence[Hour], th: Thresholds) -> list[Window]:
                 kind="night" if night_hours > day_hours else "day",
                 dry_eta_hours=round(eta, 1) if eta is not None else None,
                 hang_by=hang_by,
-                dry_at=dry_at,
+                dry_at=dry_at
             )
         )
     return result
@@ -201,7 +193,7 @@ def _period_start_hour(period: str | None, cfg: Config) -> int | None:
         return cfg.thresholds.day_end_hour
     return None
 
-def day_verdict(hours: Sequence[Hour], day: date, cfg: Config, cptec: DailyPoint | None = None,) -> DayVerdict:
+def day_verdict(hours: Sequence[Hour], day: date, cfg: Config, cptec: DailyPoint | None = None) -> DayVerdict:
     th = cfg.thresholds
     day_hours = [h for h in hours if h.local.date() == day]
     if not day_hours:
@@ -252,7 +244,7 @@ def day_verdict(hours: Sequence[Hour], day: date, cfg: Config, cptec: DailyPoint
         cptec_period=period,
         tmin_c=min(
             (v for h in day_hours if (v := h.temperature_c) is not None),
-            default=None,
+            default=None
         ),
         tmax_c=_mean_max(h.temperature_c for h in day_hours),
         humidity_mean=_mean(h.humidity_pct for h in day_hours),
@@ -263,7 +255,7 @@ def day_verdict(hours: Sequence[Hour], day: date, cfg: Config, cptec: DailyPoint
         precip_mm_max=_mean_max(h.precip_mm for h in day_hours),
         good_day_hours=good_day,
         sources=tuple(sorted({s for h in day_hours for s in h.sources})),
-        notes=notes,
+        notes=notes
     )
 
 def _mean_max(values: Iterable[float | None]) -> float | None:
@@ -282,19 +274,8 @@ def hourly_rows(hours: Sequence[Hour], th: Thresholds) -> list[dict]:
                 "vpd_kpa": h.vpd_kpa,
                 "precip_prob_pct": precip_prob(h, th),
                 "features": {
-                    "local_hour": h.local.isoformat(),
-                    "is_day": h.is_day,
-                    "sources": list(h.sources),
-                    "temperature_c": h.temperature_c,
-                    "humidity_pct": h.humidity_pct,
-                    "precip_mm": h.precip_mm,
-                    "precip_prob_pct": h.precip_prob_pct,
-                    "wind_kmh": h.wind_kmh,
-                    "gust_kmh": h.gust_kmh,
-                    "uv_index": h.uv_index,
-                    "cloud_pct": h.cloud_pct,
-                    "vpd_kpa": h.vpd_kpa,
-                    "et0_mm": h.et0_mm,
+                    "local_hour": h.local.isoformat(), "is_day": h.is_day, "sources": list(h.sources),
+                    **{f: getattr(h, f) for f in MEAN_FIELDS},
                 },
             }
         )

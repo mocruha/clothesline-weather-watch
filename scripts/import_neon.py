@@ -9,51 +9,11 @@ from pathlib import Path
 from clothesline import db
 
 TABLES: dict[str, tuple[str, ...]] = {
-    "forecast_hourly": (
-        "source",
-        "target_hour",
-        "fetched_at",
-        "temperature_c",
-        "humidity_pct",
-        "precip_mm",
-        "precip_prob_pct",
-        "wind_kmh",
-        "gust_kmh",
-        "uv_index",
-        "cloud_pct",
-        "vpd_kpa",
-        "et0_mm",
-        "radiation_wm2",
-    ),
-    "forecast_daily_cptec": (
-        "city_code",
-        "day",
-        "fetched_at",
-        "condicao",
-        "condicao_desc",
-        "tmin_c",
-        "tmax_c",
-        "indice_uv",
-    ),
-    "hourly_score": (
-        "hour",
-        "computed_at",
-        "good",
-        "dry_rate_mm_h",
-        "vpd_kpa",
-        "precip_prob_pct",
-        "features",
-    ),
-    "day_verdict": (
-        "day",
-        "computed_at",
-        "score",
-        "label",
-        "windows",
-        "cptec_lock",
-        "owner_feedback",
-    ),
-    "notifications": ("key", "sent_at", "kind", "payload"),
+    "forecast_hourly": ("fetched_at",) + db.HOURLY_COLUMNS,
+    "forecast_daily_cptec": db.DAILY_COLUMNS,
+    "hourly_score": db.SCORE_COLUMNS,
+    "day_verdict": db.VERDICT_COLUMNS + ("owner_feedback",),
+    "notifications": db.NOTIFICATION_COLUMNS,
 }
 TS_COLUMNS = {"target_hour", "fetched_at", "computed_at", "sent_at", "hour"}
 JSON_COLUMNS = {"features", "windows", "payload"}

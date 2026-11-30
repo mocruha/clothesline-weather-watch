@@ -23,7 +23,7 @@ def make_hours(cfg):
         temp=25.0,
         rh=50.0,
         uv=5.0,
-        overrides=None,
+        overrides=None
     ):
         th = cfg.thresholds
         tz = cfg.location.tz
@@ -34,34 +34,16 @@ def make_hours(cfg):
         hours = []
         for offset in range(count):
             local = base + timedelta(hours=offset)
-            fields = {
-                "vpd": vpd,
-                "et0": et0,
-                "precip": precip,
-                "prob": prob,
-                "gust": gust,
-                "wind": wind,
-                "temp": temp,
-                "rh": rh,
-                "uv": uv,
-            }
-            fields.update(overrides.get(offset, {}))
+            o = overrides.get(offset, {})
             hours.append(
                 Hour(
-                    hour=local.astimezone(timezone.utc),
-                    local=local,
-                    temperature_c=fields["temp"],
-                    humidity_pct=fields["rh"],
-                    precip_mm=fields["precip"],
-                    precip_prob_pct=fields["prob"],
-                    wind_kmh=fields["wind"],
-                    gust_kmh=fields["gust"],
-                    uv_index=fields["uv"],
-                    cloud_pct=10.0,
-                    vpd_kpa=fields["vpd"],
-                    et0_mm=fields["et0"],
+                    hour=local.astimezone(timezone.utc), local=local, cloud_pct=10.0,
+                    temperature_c=o.get("temp", temp), humidity_pct=o.get("rh", rh),
+                    precip_mm=o.get("precip", precip), precip_prob_pct=o.get("prob", prob),
+                    wind_kmh=o.get("wind", wind), gust_kmh=o.get("gust", gust),
+                    uv_index=o.get("uv", uv), vpd_kpa=o.get("vpd", vpd), et0_mm=o.get("et0", et0),
                     is_day=th.day_start_hour <= local.hour < th.day_end_hour,
-                    sources=("met_no", "open_meteo"),
+                    sources=("met_no", "open_meteo")
                 )
             )
         return hours

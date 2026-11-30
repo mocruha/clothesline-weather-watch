@@ -11,7 +11,7 @@ import httpx
 
 log = logging.getLogger(__name__)
 
-USER_AGENT = ("clothesline-weather-watch/0.1 github.com/mocruha/clothesline-weather-watch")
+USER_AGENT = "clothesline-weather-watch/0.1 github.com/mocruha/clothesline-weather-watch"
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 MET_URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
 CPTEC_URL = "https://brasilapi.com.br/api/cptec/v1/clima/previsao/{code}/4"
@@ -107,7 +107,7 @@ def _get(url: str, *, source: str, params: dict[str, Any] | None = None) -> Any:
     for attempt in range(attempts):
         retry = attempt < len(RETRY_BACKOFF_S)
         try:
-            resp = httpx.get(url, params=params, headers=headers, timeout=TIMEOUT_S, follow_redirects=True,)
+            resp = httpx.get(url, params=params, headers=headers, timeout=TIMEOUT_S, follow_redirects=True)
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             problem: Exception = exc
         else:
@@ -194,7 +194,7 @@ def parse_met(payload: dict[str, Any]) -> list[HourlyPoint]:
                 gust_ms * 3.6 if gust_ms is not None else None, "gust_kmh", ctx
             ),
             cloud_pct=_ranged(details.get("cloud_area_fraction"), "cloud_pct", ctx),
-            symbol=(one.get("summary") or {}).get("symbol_code"),
+            symbol=(one.get("summary") or {}).get("symbol_code")
         )
         if point.temperature_c is None:
             log.warning("%s: sem temperatura, linha descartada", ctx)
@@ -226,7 +226,7 @@ def parse_cptec(payload: dict[str, Any]) -> list[DailyPoint]:
             DailyPoint(
                 city_code=0, day=day, condicao=row.get("condicao") or None,
                 condicao_desc=row.get("condicao_desc") or None, tmin_c=tmin,
-                tmax_c=tmax, indice_uv=_num(row.get("indice_uv")),
+                tmax_c=tmax, indice_uv=_num(row.get("indice_uv"))
             )
         )
     if not points:
@@ -235,15 +235,10 @@ def parse_cptec(payload: dict[str, Any]) -> list[DailyPoint]:
 
 def fetch_open_meteo(lat: float, lon: float, tz_name: str) -> list[HourlyPoint]:
     payload = _get(
-        OPEN_METEO_URL,
-        source="open_meteo",
+        OPEN_METEO_URL, source="open_meteo",
         params={
-            "latitude": lat,
-            "longitude": lon,
-            "hourly": OPEN_METEO_HOURLY,
-            "forecast_days": 2,
-            "past_days": 1,
-            "timezone": tz_name,
+            "latitude": lat, "longitude": lon, "hourly": OPEN_METEO_HOURLY,
+            "forecast_days": 2, "past_days": 1, "timezone": tz_name,
         },
     )
     return parse_open_meteo(payload)
@@ -268,7 +263,7 @@ def fetch_all(
     for label, fn in (
         ("open_meteo", lambda: fetch_open_meteo(lat, lon, tz_name)),
         ("met_no", lambda: fetch_met(lat, lon)),
-        ("cptec", lambda: fetch_cptec(city_code)),
+        ("cptec", lambda: fetch_cptec(city_code))
     ):
         try:
             result = fn()

@@ -5,6 +5,8 @@ from clothesline import db
 from scripts import import_neon
 
 TABLES = import_neon.TABLES
+TS = "2026-11-25T12:00:00+00:00"
+FETCHED = "2026-11-25T12:05:00+00:00"
 
 def write_csvs(directory: Path, row_overrides=None):
     directory.mkdir(parents=True, exist_ok=True)
@@ -14,42 +16,12 @@ def write_csvs(directory: Path, row_overrides=None):
         with path.open("w", encoding="utf-8", newline="") as fh:
             writer = csv.DictWriter(fh, fieldnames=columns, extrasaction="ignore")
             writer.writeheader()
-            row = {
-                "source": "open_meteo",
-                "target_hour": "2026-11-25T12:00:00+00:00",
-                "fetched_at": "2026-11-25T12:05:00+00:00",
-                "city_code": "3656",
-                "day": "2026-11-25",
-                "condicao": "",
-                "condicao_desc": "",
-                "tmin_c": "",
-                "tmax_c": "",
-                "indice_uv": "",
-                "temperature_c": "",
-                "humidity_pct": "",
-                "precip_mm": "",
-                "precip_prob_pct": "",
-                "wind_kmh": "",
-                "gust_kmh": "",
-                "uv_index": "",
-                "cloud_pct": "",
-                "vpd_kpa": "",
-                "et0_mm": "",
-                "radiation_wm2": "",
-                "hour": "2026-11-25T12:00:00+00:00",
-                "computed_at": "2026-11-25T12:05:00+00:00",
-                "good": "1",
-                "dry_rate_mm_h": "",
-                "features": "{}",
-                "score": "70",
-                "label": "bom",
-                "windows": "[]",
-                "cptec_lock": "0",
-                "owner_feedback": "",
-                "key": "report:2026-11-25",
-                "sent_at": "2026-11-25T12:10:00+00:00",
-                "kind": "report",
-                "payload": "{}",
+            row = {c: "" for cols in TABLES.values() for c in cols}
+            row |= {
+                "source": "open_meteo", "target_hour": TS, "fetched_at": FETCHED, "city_code": "3656",
+                "day": "2026-11-25", "hour": TS, "computed_at": FETCHED, "good": "1",
+                "features": "{}", "score": "70", "label": "bom", "windows": "[]", "cptec_lock": "0",
+                "key": "report:2026-11-25", "sent_at": TS, "kind": "report", "payload": "{}",
             }
             row.update(row_overrides.get(table, {}))
             writer.writerow(row)

@@ -126,7 +126,7 @@ def test_dry_run_prints_message_without_touching_db(cfg, monkeypatch):
 
     monkeypatch.setattr(cli.db, "connect", forbidden)
     printed: list[str] = []
-    code = cli.run_once(cfg, dry_run=True, now=datetime(2026, 11, 25, 12, 30, tzinfo=UTC), out=printed.append,)
+    code = cli.run_once(cfg, dry_run=True, now=datetime(2026, 11, 25, 12, 30, tzinfo=UTC), out=printed.append)
     text = "\n".join(printed)
     assert code == 0
     assert "Varal em Osasco" in text

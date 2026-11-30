@@ -85,8 +85,8 @@ def load_config(path: Path | None = None) -> Config:
         thresholds=Thresholds(**raw["thresholds"]),
         cptec=CptecRules(
             **{k: tuple(cptec_raw[k]) for k in ("rain_codes", "morning_codes", "afternoon_codes", "night_codes")},
-            afternoon_start_hour=int(cptec_raw["afternoon_start_hour"]),
+            afternoon_start_hour=int(cptec_raw["afternoon_start_hour"])
         ),
         report=ReportWindow(**raw["report"]),
-        retention_days=int(raw["retention"]["forecast_days"]),
+        retention_days=int(raw["retention"]["forecast_days"])
     )

@@ -53,7 +53,7 @@ def test_front_at_15h_leaves_morning_window(cfg, make_hours):
     assert window.hang_by is not None and window.hang_by.hour == 12
 
 def test_overnight_window_when_air_very_dry(cfg, make_hours):
-    hours = make_hours(DAY, start_hour=20, count=17, vpd=1.0, et0=0.5, overrides={i: {"et0": 0.05} for i in range(10)},)
+    hours = make_hours(DAY, start_hour=20, count=17, vpd=1.0, et0=0.5, overrides={i: {"et0": 0.05} for i in range(10)})
     verdict = score.day_verdict(hours, DAY, cfg)
     window = verdict.windows[0]
     assert window.kind == "night"
@@ -74,7 +74,7 @@ def test_fallback_dry_rate_without_et0(cfg, make_hours):
 
 def test_gust_penalty_applies(cfg, make_hours):
     calm = score.day_verdict(make_hours(DAY, count=24, vpd=1.2, et0=0.6), DAY, cfg)
-    windy = score.day_verdict(make_hours(DAY, count=24, vpd=1.2, et0=0.6, overrides={15: {"gust": 45.0}}), DAY, cfg,)
+    windy = score.day_verdict(make_hours(DAY, count=24, vpd=1.2, et0=0.6, overrides={15: {"gust": 45.0}}), DAY, cfg)
     assert calm.score - windy.score == cfg.thresholds.gust_penalty
     assert windy.notes
 

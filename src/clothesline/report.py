@@ -32,18 +32,18 @@ def _span(window: Window) -> str:
     return f"{_clock(window.start)}–{_clock_end(window.end)}"
 
 def _best_windows(windows: list[Window], limit: int = 2) -> list[Window]:
-    ordered = sorted(windows, key=lambda w: (w.kind == "night", -w.hours),)
+    ordered = sorted(windows, key=lambda w: (w.kind == "night", -w.hours))
     return ordered[:limit]
 
-def _window_line(window: Window, th) -> str:
+def _window_line(window: Window) -> str:
     head = "🌙 janela noturna" if window.kind == "night" else "🧺 janela"
     if window.dry_at is None or window.hang_by is None:
         return f"{head} {_span(window)} · a roupa não seca antes do fim da janela"
     dry = _clock_late(window.dry_at, window.start)
     if window.hang_by > window.start:  # janela longa: pendurar no início é coerente
-        hang = (f"pendure {_clock(window.start)}–{_clock_end(window.hang_by)} " f"— a roupa deve secar até ~{dry}")
+        hang = f"pendure {_clock(window.start)}–{_clock_end(window.hang_by)} — a roupa deve secar até ~{dry}"
     else:
-        hang = (f"pendure a partir das {_clock(window.start)} " f"— a roupa deve secar até ~{dry}")
+        hang = f"pendure a partir das {_clock(window.start)} — a roupa deve secar até ~{dry}"
     return f"{head} {_span(window)} · {hang}"
 
 def _headline(verdict: DayVerdict, th) -> str:
@@ -65,7 +65,7 @@ def _tomorrow_block(tomorrow: DayVerdict | None, th) -> list[str]:
         f"(rajada {_n(tomorrow.gust_max_kmh)} km/h)",
         f"🌧️ chuva: prob máx {_n(tomorrow.precip_prob_max)}% · "
         f"pico {_n(tomorrow.precip_mm_max, 1)} mm/h",
-        _window_line(best[0], th) if best else "🧺 nenhuma janela boa amanhã",
+        _window_line(best[0]) if best else "🧺 nenhuma janela boa amanhã",
     ]
     if tomorrow.cptec_desc:
         period = f" ({tomorrow.cptec_period})" if tomorrow.cptec_period else ""
@@ -78,7 +78,7 @@ def render_report(
     *,
     tomorrow: DayVerdict | None = None,
     evening: bool = False,
-    now_local: datetime | None = None,
+    now_local: datetime | None = None
 ) -> str:
     th = cfg.thresholds
     city = cfg.location.name
@@ -103,7 +103,7 @@ def render_report(
         candidates = [w for w in candidates if w.end > now_local]
     best = _best_windows(candidates)
     if best:
-        lines.extend(_window_line(window, th) for window in best)
+        lines.extend(_window_line(window) for window in best)
     elif evening:
         lines.append("🧺 nenhuma janela boa no resto do dia")
     else:
@@ -123,7 +123,7 @@ def render_rain_alert(
     cfg: Config,
     first_rain: Hour,
     good_from: datetime | None = None,
-    good_until: datetime | None = None,
+    good_until: datetime | None = None
 ) -> str:
     th = cfg.thresholds
     prob = precip_prob(first_rain, th)

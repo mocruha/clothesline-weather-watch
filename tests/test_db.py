@@ -35,7 +35,7 @@ def test_purge_uses_injected_clock(conn):
         conn.execute(
             "INSERT INTO forecast_hourly (source, target_hour, fetched_at) "
             "VALUES ('open_meteo', ?, ?)",
-            (fetched, fetched),
+            (fetched, fetched)
         )
     conn.commit()
     assert db.purge_hourly(conn, 90, now=frozen) == 1

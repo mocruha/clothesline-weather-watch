@@ -119,7 +119,7 @@ def test_alert_shows_full_good_window_when_streak_known(cfg, make_hours):
         cfg=cfg,
         first_rain=rain,
         good_from=rain.local - timedelta(hours=3),
-        good_until=rain.local,
+        good_until=rain.local
     )
     assert "Janela boa 12h–15h — recolha antes." in text
     assert "até 15h" not in text

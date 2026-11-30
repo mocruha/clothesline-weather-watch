@@ -16,23 +16,13 @@ MIGRATIONS_DIR = REPO_ROOT / "migrations"
 TS_FORMAT = "%Y-%m-%dT%H:%M:%S+00:00"
 
 HOURLY_COLUMNS = (
-    "source",
-    "target_hour",
-    "temperature_c",
-    "humidity_pct",
-    "precip_mm",
-    "precip_prob_pct",
-    "wind_kmh",
-    "gust_kmh",
-    "uv_index",
-    "cloud_pct",
-    "vpd_kpa",
-    "et0_mm",
-    "radiation_wm2",
+    "source", "target_hour", "temperature_c", "humidity_pct", "precip_mm", "precip_prob_pct",
+    "wind_kmh", "gust_kmh", "uv_index", "cloud_pct", "vpd_kpa", "et0_mm", "radiation_wm2",
 )
 DAILY_COLUMNS = ("city_code", "day", "fetched_at", "condicao", "condicao_desc", "tmin_c", "tmax_c", "indice_uv")
 SCORE_COLUMNS = ("hour", "computed_at", "good", "dry_rate_mm_h", "vpd_kpa", "precip_prob_pct", "features")
 VERDICT_COLUMNS = ("day", "computed_at", "score", "label", "windows", "cptec_lock")
+NOTIFICATION_COLUMNS = ("key", "sent_at", "kind", "payload")
 
 def now_utc() -> datetime:
     return datetime.now(timezone.utc)
@@ -67,7 +57,7 @@ def apply_migrations(conn: sqlite3.Connection) -> list[str]:
         conn.executescript(path.read_text(encoding="utf-8"))
         conn.execute(
             "INSERT INTO schema_migrations (filename, applied_at) VALUES (?, ?)",
-            (path.name, format_ts(now_utc())),
+            (path.name, format_ts(now_utc()))
         )
         applied_now.append(path.name)
     conn.commit()
@@ -82,7 +72,7 @@ def _upsert(
     rows: Iterable[tuple],
     *,
     conflict: str = "",
-    update: Sequence[str] = (),
+    update: Sequence[str] = ()
 ) -> int:
     rows = list(rows)
     if not rows:
@@ -98,7 +88,7 @@ def _upsert(
     conn.commit()
     return len(rows)
 
-def upsert_hourly(conn: sqlite3.Connection, points: Iterable[HourlyPoint], *, fetched_at: str | None = None,) -> int:
+def upsert_hourly(conn: sqlite3.Connection, points: Iterable[HourlyPoint], *, fetched_at: str | None = None) -> int:
     fetched = fetched_at or format_ts(now_utc())
     rows = [
         (
@@ -110,7 +100,7 @@ def upsert_hourly(conn: sqlite3.Connection, points: Iterable[HourlyPoint], *, fe
     ]
     return _upsert(conn, "forecast_hourly", ("fetched_at",) + HOURLY_COLUMNS, rows)
 
-def upsert_daily(conn: sqlite3.Connection, points: Iterable[DailyPoint], *, fetched_at: str | None = None,) -> int:
+def upsert_daily(conn: sqlite3.Connection, points: Iterable[DailyPoint], *, fetched_at: str | None = None) -> int:
     fetched = fetched_at or format_ts(now_utc())
     rows = [
         (
@@ -121,7 +111,7 @@ def upsert_daily(conn: sqlite3.Connection, points: Iterable[DailyPoint], *, fetc
     ]
     return _upsert(conn, "forecast_daily_cptec", DAILY_COLUMNS, rows)
 
-def upsert_scores(conn: sqlite3.Connection, rows: Iterable[dict[str, Any]], *, computed_at: str | None = None,) -> int:
+def upsert_scores(conn: sqlite3.Connection, rows: Iterable[dict[str, Any]], *, computed_at: str | None = None) -> int:
     computed = computed_at or format_ts(now_utc())
     payload = [
         (
@@ -141,7 +131,7 @@ def upsert_verdict(
     label: str,
     windows: Any,
     cptec_lock: bool,
-    computed_at: str | None = None,
+    computed_at: str | None = None
 ) -> None:
     _upsert(
         conn,
@@ -154,7 +144,7 @@ def upsert_verdict(
             )
         ],
         conflict="day",
-        update=VERDICT_COLUMNS[1:],
+        update=VERDICT_COLUMNS[1:]
     )
 
 def notification_sent(conn: sqlite3.Connection, key: str) -> bool:
@@ -171,7 +161,7 @@ def claim_notification(
     kind: str,
     payload: dict[str, Any],
     *,
-    sent_at: str | None = None,
+    sent_at: str | None = None
 ) -> bool:
     cur = conn.execute(
         "INSERT INTO notifications (key, sent_at, kind, payload) VALUES (?, ?, ?, ?) "
@@ -181,7 +171,7 @@ def claim_notification(
             sent_at or format_ts(now_utc()),
             kind,
             json.dumps(payload, default=_json_default),
-        ),
+        )
     )
     conn.commit()
     return cur.rowcount == 1
@@ -192,7 +182,7 @@ def record_notification(
     kind: str,
     payload: dict[str, Any],
     *,
-    sent_at: str | None = None,
+    sent_at: str | None = None
 ) -> None:
     claim_notification(conn, key, kind, payload, sent_at=sent_at)
 
@@ -208,7 +198,7 @@ def record_heartbeat(
     status: str,
     detail: str | None = None,
     *,
-    now: datetime | None = None,
+    now: datetime | None = None
 ) -> None:
     if status not in ("ok", "error"):
         raise ValueError(f"status inválido: {status!r}")
@@ -216,7 +206,7 @@ def record_heartbeat(
         "INSERT INTO heartbeat (id, ts_utc, status, detail) VALUES (1, ?, ?, ?) "
         "ON CONFLICT (id) DO UPDATE SET ts_utc = excluded.ts_utc, "
         "status = excluded.status, detail = excluded.detail",
-        (format_ts(now or now_utc()), status, detail),
+        (format_ts(now or now_utc()), status, detail)
     )
     conn.commit()
 

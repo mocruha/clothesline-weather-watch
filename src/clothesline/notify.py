@@ -26,7 +26,7 @@ def send(token: str, chat_id: str, text: str, *, parse_mode: str = "Markdown") -
             resp = httpx.post(
                 TELEGRAM_URL.format(token=token),
                 json={"chat_id": chat_id, "text": body, "parse_mode": parse_mode},
-                timeout=TIMEOUT_S,
+                timeout=TIMEOUT_S
             )
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             problem: Exception = exc

@@ -32,7 +32,7 @@ def main() -> int:
         check(
             row is not None and 0 <= row[0] <= 100 and bool((row[1] or "").strip()),
             f"day_verdict de {today}: "
-            + (f"score={row[0]} label={row[1]!r}" if row else "ausente"),
+            + (f"score={row[0]} label={row[1]!r}" if row else "ausente")
         )
 
         fresh = {
@@ -52,7 +52,7 @@ def main() -> int:
         row = conn.execute(
             "SELECT day FROM forecast_daily_cptec WHERE day IN (?,?) "
             "ORDER BY day DESC LIMIT 1",
-            (today.isoformat(), tomorrow.isoformat()),
+            (today.isoformat(), tomorrow.isoformat())
         ).fetchone()
         check(row is not None, f"forecast_daily_cptec: dia {row[0] if row else 'ausente'}")
 
@@ -62,7 +62,7 @@ def main() -> int:
             check(
                 sent,
                 f"notifications report:{today}: "
-                + ("enviado" if sent else "AUSENTE após 16h (fim do catch-up)"),
+                + ("enviado" if sent else "AUSENTE após 16h (fim do catch-up)")
             )
         else:
             print(f"⚠️ report:{today}: " + ("enviado" if sent else "ainda não (catch-up até 15:59)"))
@@ -78,7 +78,7 @@ def main() -> int:
         end = start + timedelta(days=1)
         n = conn.execute(
             "SELECT count(*) FROM hourly_score WHERE hour >= ? AND hour < ?",
-            (db.format_ts(start), db.format_ts(end)),
+            (db.format_ts(start), db.format_ts(end))
         ).fetchone()[0]
         check(n > 0, f"hourly_score de {today}: {n} linhas")
     except sqlite3.Error as exc:
