@@ -17,7 +17,8 @@ recolher. Tudo vem de 3 APIs abertas e é gravado no Neon.
   veredito e janelas de varal configuradas em `config.toml`.
 - Relatórios diários idempotentes (manhã a partir das 09h com catch-up até
   17:59; tarde a partir das 18h com catch-up até 23:59 — um de cada por dia) e
-  alerta de chuva idempotente por evento; re-execução nunca duplica mensagem.
+  alerta de chuva um por episódio (só re-alerta se a chuva antecipar >= 2 h em
+  relação ao avisado); re-execução nunca duplica mensagem.
 - Persistência das horas cruas, do score por hora (com features em jsonb) e do
   veredito do dia para calibração futura.
 

@@ -33,7 +33,7 @@ label_short_min = 40
 rain_alert_prob_pct = 60.0
 rain_alert_mm = 0.5
 rain_alert_horizon_hours = 3
-rain_alert_shift_hours = 2    # re-alerta só se o início da chuva mudar >= 2 h
+rain_alert_shift_hours = 2    # re-alerta só se a chuva começar >= 2 h antes do avisado
 
 [cptec]
 # siglas de chuva da tabela oficial do CPTEC/INPE
