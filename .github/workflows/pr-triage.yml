@@ -2,11 +2,11 @@ name: pr-triage
 
 on:
   pull_request:
-    branches: [staging]
+    branches: [main]
     types: [opened, synchronize, reopened]
 
 permissions:
-  contents: write
+  contents: read
   pull-requests: write
   issues: write   # gh label create exige issues:write
 
@@ -43,6 +43,5 @@ jobs:
             gh pr comment "$PR" --body "triage: alto risco ($reason) — merge humano."
           else
             gh pr edit "$PR" --add-label risk:low
-            gh pr review "$PR" --approve --body "triage: low-mid; efeitos isolados em staging."
-            gh pr merge "$PR" --auto --merge
+            gh pr comment "$PR" --body "triage: baixo risco — merge humano."
           fi
