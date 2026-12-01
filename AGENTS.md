@@ -3,7 +3,8 @@
 ## O projeto
 
 3 APIs abertas → regras físicas (VPD/ET0) → relatório de varal no Telegram.
-Runtime na VPS Locaweb: systemd timer `:15/:45` (`Persistent=true`) e SQLite
+Runtime na VPS Locaweb: systemd timer `:00/:30` (`Persistent=true`,
+`AccuracySec=1s`) e SQLite
 local (`CLOTHESLINE_DB`). Sem Neon e sem Actions no runtime.
 
 ## Comandos
@@ -27,8 +28,9 @@ Gate final:
   fallback; ausência é erro claro.
 - Env em `~/.config/clothesline/env` (`0600`) via `EnvironmentFile`:
   `CLOTHESLINE_DB`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID`.
-- Timer user `clothesline-watch.timer`: `OnCalendar=*:15,45`, `Persistent=true`.
-- Watchdog diário às **18:50 local**; backup diário com `VACUUM INTO` e
+- Timer user `clothesline-watch.timer`: `OnCalendar=*:00,30`, `AccuracySec=1s`,
+  `Persistent=true`.
+- Watchdog diário às **19:10 local**; backup diário com `VACUUM INTO` e
   retenção de 14 dias.
 - Banco: WAL, `foreign_keys=ON`, `busy_timeout=5000`, `synchronous=FULL` por
   conexão. Migrations em `migrations/*.sql` com `schema_migrations`.
