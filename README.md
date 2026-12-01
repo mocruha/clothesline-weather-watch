@@ -23,8 +23,8 @@ uv run python scripts/watchdog.py
 ```
 
 O horário dos relatórios segue o relógio de São Paulo (zoneinfo explícito): o da
-manhã fica devido a partir das 09h e o da tarde a partir das 16h, com catch-up no
-mesmo dia (manhã até 15:59, tarde até 23:59) e um de cada por dia. Os dois trazem
+manhã fica devido a partir das 09h e o da tarde a partir das 18h, com catch-up no
+mesmo dia (manhã até 17:59, tarde até 23:59) e um de cada por dia. Os dois trazem
 o bloco "Amanhã" com o veredito de D+1.
 
 `--dry-run` usa store em memória e não toca o banco. `--no-send` é o modo mudo:
@@ -74,9 +74,9 @@ ExecStart=%h/src/clothesline-weather-watch/.venv/bin/watch --once
 Description=Tick do clothesline a cada 30 min
 
 [Timer]
-OnCalendar=*:15,45
+OnCalendar=*:00,30
 Persistent=true
-RandomizedDelaySec=120
+AccuracySec=1s
 
 [Install]
 WantedBy=timers.target
@@ -98,8 +98,9 @@ git fetch && git checkout <ref> && uv sync --frozen
 
 `~/.config/systemd/user/clothesline-watchdog.service` roda
 `python scripts/watchdog.py` com o mesmo `EnvironmentFile`, agendado para
-**18:50 local** (`.timer` com `OnCalendar=*-*-* 18:50:00`). Ele falha (exit != 0)
-se o heartbeat tiver mais de 90 min ou se faltar o `report:{hoje}` após 15:59 ou
+**19:10 local** (`.timer` com `OnCalendar=*-*-* 19:10:00` e `AccuracySec=1s`).
+Ele falha (exit != 0)
+se o heartbeat tiver mais de 90 min ou se faltar o `report:{hoje}` após 17:59 ou
 o `report-evening:{ontem}` após 23:59. Cada checagem imprime ✅/❌.
 
 ### Backup diário

@@ -11,7 +11,7 @@ from clothesline import db
 
 TZ = ZoneInfo("America/Sao_Paulo")
 MAX_HEARTBEAT_AGE = timedelta(minutes=90)
-MORNING_DEADLINE = time(15, 59)
+MORNING_DEADLINE = time(17, 59)
 EVENING_DEADLINE = time(23, 59)
 
 def parse_ts(value: str) -> datetime:
