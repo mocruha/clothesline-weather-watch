@@ -148,7 +148,7 @@ def parse_open_meteo(payload: dict[str, Any]) -> list[HourlyPoint]:
     points: list[HourlyPoint] = []
     for idx, ts in enumerate(times):
         ctx = f"open_meteo {ts}"
-        values = {attr: _ranged(_at(cols, src, idx), rng, ctx) for attr, (src, rng) in OM_FIELDS.items()}
+        values: dict[str, Any] = {attr: _ranged(_at(cols, src, idx), rng, ctx) for attr, (src, rng) in OM_FIELDS.items()}
         point = HourlyPoint(source="open_meteo", hour=_parse_local(ts, tz), **values)
         if point.temperature_c is None:
             log.warning("%s: sem temperatura, linha descartada", ctx)
@@ -218,8 +218,9 @@ def parse_cptec(payload: dict[str, Any]) -> list[DailyPoint]:
         lo, hi = RANGES["temperature_c"]
         temps = [_num(row.get(f)) for f in ("min", "max")]
         for idx, field in enumerate(("min", "max")):
-            if temps[idx] is not None and not lo <= temps[idx] <= hi:
-                log.warning("cptec %s %s: %s=%s fora de faixa, descartado", city, day, field, temps[idx])
+            temp = temps[idx]
+            if temp is not None and not lo <= temp <= hi:
+                log.warning("cptec %s %s: %s=%s fora de faixa, descartado", city, day, field, temp)
                 temps[idx] = None
         tmin, tmax = temps
         points.append(
@@ -272,9 +273,9 @@ def fetch_all(
             failures.append(label)
             continue
         if label == "cptec":
-            daily.extend(result)
+            daily.extend(result)  # type: ignore[arg-type]
         else:
-            hourly.extend(result)
+            hourly.extend(result)  # type: ignore[arg-type]
     if not hourly:
         raise SourceError(f"nenhuma fonte horária respondeu (falhas: {', '.join(failures)})")
     return hourly, daily, failures
