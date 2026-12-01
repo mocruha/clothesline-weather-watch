@@ -82,16 +82,22 @@ def rain_event(hours: list[score.Hour], now_local: datetime, cfg: Config) -> sco
             return hour
     return None
 
-def _alerted_recently(store: Store, prefix_day: str, rain_at: datetime, cfg: Config) -> bool:
+def _already_warned(store: Store, prefix_day: str, rain_at: datetime, cfg: Config) -> bool:
+    """Um aviso cobre a chuva do início avisado em diante. Re-alerta só quando a
+    chuva passa a começar >= shift horas ANTES do que o aviso anterior prometeu
+    ("a recomendação mudou"); se o início só avança com as horas passando, silêncio."""
     prefix = f"rain:{prefix_day}T"
+    earliest: int | None = None
     for key in store.keys(prefix):
         try:
             previous = int(key.rsplit("T", 1)[1])
         except (IndexError, ValueError):
             continue
-        if abs(previous - rain_at.hour) < cfg.thresholds.rain_alert_shift_hours:
-            return True
-    return False
+        if earliest is None or previous < earliest:
+            earliest = previous
+    if earliest is None:
+        return False
+    return earliest - rain_at.hour < cfg.thresholds.rain_alert_shift_hours
 
 def plan(
     cfg: Config,
@@ -141,7 +147,7 @@ def plan(
         active = any(window.start < rain.local for window in verdict.windows)
         day_key = rain.local.date().isoformat()
         key = f"rain:{day_key}T{rain.local:%H}"
-        if (active and not store.has(key) and not _alerted_recently(store, day_key, rain.local, cfg)):
+        if (active and not store.has(key) and not _already_warned(store, day_key, rain.local, cfg)):
             good_from, good_until = _good_window_before(hours, rain, cfg)
             messages.append(
                 Message(

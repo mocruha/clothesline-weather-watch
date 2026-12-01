@@ -98,7 +98,7 @@ def test_rain_alert_fires_when_day_recommended_varal(cfg, make_hours):
     assert "Recolha o varal" in decision.messages[0].text
     assert "Janela boa 00h–12h — recolha antes." in decision.messages[0].text
 
-def test_rain_alert_is_not_repeated_but_moves_if_rain_shifts(cfg, make_hours):
+def test_rain_alert_is_not_repeated_as_the_same_rain_advances(cfg, make_hours):
     store = MemoryStore()
     store.record("report:2026-11-25", "report", {})
 
@@ -110,11 +110,30 @@ def test_rain_alert_is_not_repeated_but_moves_if_rain_shifts(cfg, make_hours):
     for message in first.messages:
         store.record(message.key, message.kind, message.payload)
 
-    shifted_1h = plan(cfg, with_rain(13), [], at(cfg, 11, 0), store)
-    assert shifted_1h.messages == []
+    later_1h = plan(cfg, with_rain(13), [], at(cfg, 11, 0), store)
+    assert later_1h.messages == []
 
-    shifted_2h = plan(cfg, with_rain(14), [], at(cfg, 11, 0), store)
-    assert [m.key for m in shifted_2h.messages] == ["rain:2026-11-25T14"]
+    later_2h = plan(cfg, with_rain(14), [], at(cfg, 11, 0), store)
+    assert later_2h.messages == []
+
+def test_rain_alert_refires_only_when_rain_comes_earlier(cfg, make_hours):
+    store = MemoryStore()
+    store.record("report:2026-11-25", "report", {})
+    store.record("rain:2026-11-25T14", "rain", {})
+    hours = make_hours(DAY, count=24, vpd=1.2, et0=0.6, overrides={12: {"prob": 85.0}})
+    decision = plan(cfg, hours, [], at(cfg, 11, 0), store)
+    assert [m.key for m in decision.messages] == ["rain:2026-11-25T12"]
+
+def test_rain_alert_stays_silent_as_continuous_rain_advances(cfg, make_hours):
+    # regressão 2026-11-30: avisado o início às 20h, o tick das 22h não re-avisa
+    # a mesma chuva contínua com zero de antecedência.
+    store = MemoryStore()
+    store.record("report:2026-11-25", "report", {})
+    store.record("report-evening:2026-11-25", "report", {})
+    store.record("rain:2026-11-25T20", "rain", {})
+    rainy = {h: {"prob": 85.0} for h in (20, 21, 22)}
+    hours = make_hours(DAY, count=24, vpd=1.2, et0=0.6, overrides=rainy)
+    assert plan(cfg, hours, [], at(cfg, 22, 0), store).messages == []
 
 def test_no_alert_when_day_never_recommended_varal(cfg, make_hours):
     hours = make_hours(DAY, count=24, vpd=1.2, et0=0.6, prob=90.0, precip=1.0)
