@@ -298,7 +298,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     configure_logging()
     if not args.once:
-        parser.error("apenas --once é suportado; o agendamento é o systemd timer da VPS (:15/:45)")
+        parser.error("apenas --once é suportado; o agendamento é o systemd timer da VPS (:00/:30)")
     try:
         return run_once(None, dry_run=args.dry_run, no_send=args.no_send, force_report=args.force_report)
     except sources.SourceError as exc:

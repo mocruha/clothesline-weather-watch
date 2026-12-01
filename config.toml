@@ -49,8 +49,8 @@ night_codes = ["cn", "pcn", "ncn", "npn", "ppn"]
 afternoon_start_hour = 12
 
 [report]
-start_hour = 9                # manhã: devida a partir das 9h; catch-up até 15:59
-evening_start_hour = 16       # tarde: devida a partir das 16h; catch-up até 23:59
+start_hour = 9                # manhã: devida a partir das 9h; catch-up até 17:59
+evening_start_hour = 18       # tarde: devida a partir das 18h; catch-up até 23:59
 
 [retention]
 forecast_days = 90

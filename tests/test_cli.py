@@ -30,22 +30,28 @@ def test_no_report_before_morning_window(cfg, make_hours):
 def test_morning_report_catches_up_until_evening(cfg, make_hours):
     hours = make_hours(DAY, count=24, vpd=1.2, et0=0.6)
     store = MemoryStore()
-    decision = plan(cfg, hours, [], at(cfg, 15, 0), store)
+    decision = plan(cfg, hours, [], at(cfg, 17, 0), store)
     assert [m.key for m in decision.messages] == ["report:2026-11-25"]
 
     for message in decision.messages:
         store.record(message.key, message.kind, message.payload)
-    assert plan(cfg, hours, [], at(cfg, 15, 30), store).messages == []
+    assert plan(cfg, hours, [], at(cfg, 17, 30), store).messages == []
 
 def test_morning_report_expires_at_evening_start(cfg, make_hours):
     hours = make_hours(DAY, count=48, vpd=1.2, et0=0.6)
-    decision = plan(cfg, hours, [], at(cfg, 16, 0), MemoryStore())
+    decision = plan(cfg, hours, [], at(cfg, 18, 0), MemoryStore())
     assert [m.key for m in decision.messages] == ["report-evening:2026-11-25"]
 
 def test_evening_report_catches_up_late(cfg, make_hours):
     hours = make_hours(DAY, count=48, vpd=1.2, et0=0.6)
     decision = plan(cfg, hours, [], at(cfg, 22, 30), MemoryStore())
     assert [m.key for m in decision.messages] == ["report-evening:2026-11-25"]
+
+def test_no_evening_report_before_18(cfg, make_hours):
+    hours = make_hours(DAY, count=48, vpd=1.2, et0=0.6)
+    store = MemoryStore()
+    store.record("report:2026-11-25", "report", {})
+    assert plan(cfg, hours, [], at(cfg, 17, 59), store).messages == []
 
 def test_morning_report_includes_tomorrow(cfg, make_hours):
     hours = make_hours(DAY, count=48, vpd=1.2, et0=0.6)
@@ -57,25 +63,25 @@ def test_morning_report_includes_tomorrow(cfg, make_hours):
 def test_evening_report_is_sent_once_per_day(cfg, make_hours):
     hours = make_hours(DAY, count=48, vpd=1.2, et0=0.6)
     store = MemoryStore()
-    first = plan(cfg, hours, [], at(cfg, 16, 30), store)
+    first = plan(cfg, hours, [], at(cfg, 18, 0), store)
     assert [m.kind for m in first.messages] == ["report"]
     assert first.messages[0].key == "report-evening:2026-11-25"
     assert "fim de tarde" in first.messages[0].text
 
     for message in first.messages:
         store.record(message.key, message.kind, message.payload)
-    assert plan(cfg, hours, [], at(cfg, 16, 55), store).messages == []
+    assert plan(cfg, hours, [], at(cfg, 18, 30), store).messages == []
 
 def test_evening_key_is_independent_from_morning_key(cfg, make_hours):
     hours = make_hours(DAY, count=48, vpd=1.2, et0=0.6)
     store = MemoryStore()
     store.record("report:2026-11-25", "report", {})
-    decision = plan(cfg, hours, [], at(cfg, 16, 30), store)
+    decision = plan(cfg, hours, [], at(cfg, 18, 0), store)
     assert [m.key for m in decision.messages] == ["report-evening:2026-11-25"]
 
 def test_evening_report_survives_without_tomorrow_hours(cfg, make_hours):
     hours = make_hours(DAY, count=24, vpd=1.2, et0=0.6)
-    decision = plan(cfg, hours, [], at(cfg, 16, 30), MemoryStore())
+    decision = plan(cfg, hours, [], at(cfg, 18, 0), MemoryStore())
     assert [m.key for m in decision.messages] == ["report-evening:2026-11-25"]
     assert decision.messages[0].payload["tomorrow_score"] is None
     assert "Amanhã: sem previsão" in decision.messages[0].text
