@@ -1,11 +1,9 @@
-"""Fetch + parse das 3 fontes abertas. Parse é puro (testável com fixture)."""
-
 from __future__ import annotations
 
 import logging
 import time
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime, tzinfo
 from typing import Any, Iterable
 from zoneinfo import ZoneInfo
 
@@ -13,9 +11,7 @@ import httpx
 
 log = logging.getLogger(__name__)
 
-USER_AGENT = (
-    "clothesline-weather-watch/0.1 github.com/mocruha/clothesline-weather-watch"
-)
+USER_AGENT = "clothesline-weather-watch/0.1 github.com/mocruha/clothesline-weather-watch"
 OPEN_METEO_URL = "https://api.open-meteo.com/v1/forecast"
 MET_URL = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
 CPTEC_URL = "https://brasilapi.com.br/api/cptec/v1/clima/previsao/{code}/4"
@@ -28,8 +24,7 @@ OPEN_METEO_HOURLY = (
     "cloud_cover,vapour_pressure_deficit,et0_fao_evapotranspiration,is_day"
 )
 
-# Faixas físicas: fora delas o campo é descartado com warning (nunca vira zero).
-RANGES = {
+RANGES = {  # fora da faixa física o campo é descartado com warning, nunca vira zero
     "temperature_c": (-20.0, 55.0),
     "humidity_pct": (0.0, 100.0),
     "precip_mm": (0.0, 200.0),
@@ -43,15 +38,28 @@ RANGES = {
     "radiation_wm2": (0.0, 1400.0),
 }
 
+# atributo de HourlyPoint -> (coluna da API, chave de RANGES)
+OM_FIELDS = {
+    "temperature_c": ("temperature_2m", "temperature_c"),
+    "humidity_pct": ("relative_humidity_2m", "humidity_pct"),
+    "precip_mm": ("precipitation", "precip_mm"),
+    "precip_prob_pct": ("precipitation_probability", "precip_prob_pct"),
+    "wind_kmh": ("wind_speed_10m", "wind_kmh"),
+    "gust_kmh": ("wind_gusts_10m", "gust_kmh"),
+    "uv_index": ("uv_index", "uv_index"),
+    "cloud_pct": ("cloud_cover", "cloud_pct"),
+    "vpd_kpa": ("vapour_pressure_deficit", "vpd_kpa"),
+    "et0_mm": ("et0_fao_evapotranspiration", "et0_mm"),
+    "radiation_wm2": ("shortwave_radiation", "radiation_wm2"),
+}
 
 class SourceError(RuntimeError):
-    """Fonte indisponível ou resposta fora do contrato."""
-
+    pass
 
 @dataclass(slots=True)
 class HourlyPoint:
     source: str
-    hour: datetime  # tz-aware, UTC
+    hour: datetime
     temperature_c: float | None = None
     humidity_pct: float | None = None
     precip_mm: float | None = None
@@ -65,17 +73,15 @@ class HourlyPoint:
     radiation_wm2: float | None = None
     symbol: str | None = None
 
-
 @dataclass(slots=True)
 class DailyPoint:
     city_code: int
-    day: Any  # datetime.date
+    day: Any
     condicao: str | None = None
     condicao_desc: str | None = None
     tmin_c: float | None = None
     tmax_c: float | None = None
     indice_uv: float | None = None
-
 
 def _num(raw: Any) -> float | None:
     if raw is None or isinstance(raw, bool):
@@ -84,7 +90,6 @@ def _num(raw: Any) -> float | None:
         return float(raw)
     except (TypeError, ValueError):
         return None
-
 
 def _ranged(raw: Any, field: str, ctx: str) -> float | None:
     value = _num(raw)
@@ -96,16 +101,13 @@ def _ranged(raw: Any, field: str, ctx: str) -> float | None:
         return None
     return value
 
-
 def _get(url: str, *, source: str, params: dict[str, Any] | None = None) -> Any:
     headers = {"User-Agent": USER_AGENT}
     attempts = len(RETRY_BACKOFF_S) + 1
     for attempt in range(attempts):
         retry = attempt < len(RETRY_BACKOFF_S)
         try:
-            resp = httpx.get(
-                url, params=params, headers=headers, timeout=TIMEOUT_S, follow_redirects=True
-            )
+            resp = httpx.get(url, params=params, headers=headers, timeout=TIMEOUT_S, follow_redirects=True)
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             problem: Exception = exc
         else:
@@ -125,13 +127,11 @@ def _get(url: str, *, source: str, params: dict[str, Any] | None = None) -> Any:
             raise SourceError(f"{source}: falhou após {attempts} tentativas ({problem})")
     raise AssertionError("inalcançável")
 
-
-def _parse_local(ts: str, tz: ZoneInfo) -> datetime:
+def _parse_local(ts: str, tz: tzinfo) -> datetime:
     dt = datetime.fromisoformat(ts)
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=tz)
-    return dt.astimezone(timezone.utc)
-
+    return dt.astimezone(UTC)
 
 def parse_open_meteo(payload: dict[str, Any]) -> list[HourlyPoint]:
     hourly = payload.get("hourly") or {}
@@ -148,26 +148,8 @@ def parse_open_meteo(payload: dict[str, Any]) -> list[HourlyPoint]:
     points: list[HourlyPoint] = []
     for idx, ts in enumerate(times):
         ctx = f"open_meteo {ts}"
-        et0 = _ranged(_at(cols, "et0_fao_evapotranspiration", idx), "et0_mm", ctx)
-        point = HourlyPoint(
-            source="open_meteo",
-            hour=_parse_local(ts, tz),
-            temperature_c=_ranged(_at(cols, "temperature_2m", idx), "temperature_c", ctx),
-            humidity_pct=_ranged(_at(cols, "relative_humidity_2m", idx), "humidity_pct", ctx),
-            precip_mm=_ranged(_at(cols, "precipitation", idx), "precip_mm", ctx),
-            precip_prob_pct=_ranged(
-                _at(cols, "precipitation_probability", idx), "precip_prob_pct", ctx
-            ),
-            wind_kmh=_ranged(_at(cols, "wind_speed_10m", idx), "wind_kmh", ctx),
-            gust_kmh=_ranged(_at(cols, "wind_gusts_10m", idx), "gust_kmh", ctx),
-            uv_index=_ranged(_at(cols, "uv_index", idx), "uv_index", ctx),
-            cloud_pct=_ranged(_at(cols, "cloud_cover", idx), "cloud_pct", ctx),
-            vpd_kpa=_ranged(_at(cols, "vapour_pressure_deficit", idx), "vpd_kpa", ctx),
-            et0_mm=et0,
-            radiation_wm2=_ranged(
-                _at(cols, "shortwave_radiation", idx), "radiation_wm2", ctx
-            ),
-        )
+        values: dict[str, Any] = {attr: _ranged(_at(cols, src, idx), rng, ctx) for attr, (src, rng) in OM_FIELDS.items()}
+        point = HourlyPoint(source="open_meteo", hour=_parse_local(ts, tz), **values)
         if point.temperature_c is None:
             log.warning("%s: sem temperatura, linha descartada", ctx)
             continue
@@ -176,11 +158,9 @@ def parse_open_meteo(payload: dict[str, Any]) -> list[HourlyPoint]:
         raise SourceError("open_meteo: nenhuma hora utilizável na resposta")
     return points
 
-
 def _at(cols: dict[str, list[Any]], name: str, idx: int) -> Any:
     values = cols.get(name)
     return values[idx] if values is not None and idx < len(values) else None
-
 
 def parse_met(payload: dict[str, Any]) -> list[HourlyPoint]:
     series = (payload.get("properties") or {}).get("timeseries") or []
@@ -193,28 +173,28 @@ def parse_met(payload: dict[str, Any]) -> list[HourlyPoint]:
         if not ts:
             continue
         ctx = f"met_no {ts}"
-        one = ((entry.get("data") or {}).get("next_1_hours") or {})
-        six = ((entry.get("data") or {}).get("next_6_hours") or {})
+        one = (entry.get("data") or {}).get("next_1_hours") or {}
+        six = (entry.get("data") or {}).get("next_6_hours") or {}
         amount = _num((one.get("details") or {}).get("precipitation_amount"))
-        if amount is None:
-            # horas distantes só trazem next_6_hours: rateio linear é o melhor
-            # palpite disponível e evita buraco na série de consenso
+        if amount is None:  # horas distantes só trazem next_6_hours: rateio linear /6
             six_amount = _num((six.get("details") or {}).get("precipitation_amount"))
             amount = six_amount / 6 if six_amount is not None else None
         wind_ms = _num(details.get("wind_speed"))
         gust_ms = _num(details.get("wind_speed_of_gust"))
         point = HourlyPoint(
             source="met_no",
-            hour=_parse_local(ts, timezone.utc),
+            hour=_parse_local(ts, UTC),
             temperature_c=_ranged(details.get("air_temperature"), "temperature_c", ctx),
             humidity_pct=_ranged(details.get("relative_humidity"), "humidity_pct", ctx),
             precip_mm=_ranged(amount, "precip_mm", ctx),
-            wind_kmh=_ranged(wind_ms * 3.6 if wind_ms is not None else None, "wind_kmh", ctx),
-            gust_kmh=_ranged(gust_ms * 3.6 if gust_ms is not None else None, "gust_kmh", ctx),
-            cloud_pct=_ranged(
-                details.get("cloud_area_fraction"), "cloud_pct", ctx
+            wind_kmh=_ranged(
+                wind_ms * 3.6 if wind_ms is not None else None, "wind_kmh", ctx
             ),
-            symbol=(one.get("summary") or {}).get("symbol_code"),
+            gust_kmh=_ranged(
+                gust_ms * 3.6 if gust_ms is not None else None, "gust_kmh", ctx
+            ),
+            cloud_pct=_ranged(details.get("cloud_area_fraction"), "cloud_pct", ctx),
+            symbol=(one.get("summary") or {}).get("symbol_code")
         )
         if point.temperature_c is None:
             log.warning("%s: sem temperatura, linha descartada", ctx)
@@ -223,7 +203,6 @@ def parse_met(payload: dict[str, Any]) -> list[HourlyPoint]:
     if not points:
         raise SourceError("met_no: nenhuma hora utilizável na resposta")
     return points
-
 
 def parse_cptec(payload: dict[str, Any]) -> list[DailyPoint]:
     rows = payload.get("clima") or []
@@ -236,50 +215,38 @@ def parse_cptec(payload: dict[str, Any]) -> list[DailyPoint]:
         if not day_raw:
             continue
         day = datetime.strptime(str(day_raw)[:10], "%Y-%m-%d").date()
-        tmin = _num(row.get("min"))
-        tmax = _num(row.get("max"))
-        if tmin is not None and not -20 <= tmin <= 55:
-            log.warning("cptec %s %s: min=%s fora de faixa, descartado", city, day, tmin)
-            tmin = None
-        if tmax is not None and not -20 <= tmax <= 55:
-            log.warning("cptec %s %s: max=%s fora de faixa, descartado", city, day, tmax)
-            tmax = None
+        lo, hi = RANGES["temperature_c"]
+        temps = [_num(row.get(f)) for f in ("min", "max")]
+        for idx, field in enumerate(("min", "max")):
+            temp = temps[idx]
+            if temp is not None and not lo <= temp <= hi:
+                log.warning("cptec %s %s: %s=%s fora de faixa, descartado", city, day, field, temp)
+                temps[idx] = None
+        tmin, tmax = temps
         points.append(
             DailyPoint(
-                city_code=0,  # preenchido pelo caller com config.location.cptec_city_code
-                day=day,
-                condicao=(row.get("condicao") or None),
-                condicao_desc=(row.get("condicao_desc") or None),
-                tmin_c=tmin,
-                tmax_c=tmax,
-                indice_uv=_num(row.get("indice_uv")),
+                city_code=0, day=day, condicao=row.get("condicao") or None,
+                condicao_desc=row.get("condicao_desc") or None, tmin_c=tmin,
+                tmax_c=tmax, indice_uv=_num(row.get("indice_uv"))
             )
         )
     if not points:
         raise SourceError("cptec: nenhum dia utilizável na resposta")
     return points
 
-
 def fetch_open_meteo(lat: float, lon: float, tz_name: str) -> list[HourlyPoint]:
     payload = _get(
-        OPEN_METEO_URL,
-        source="open_meteo",
+        OPEN_METEO_URL, source="open_meteo",
         params={
-            "latitude": lat,
-            "longitude": lon,
-            "hourly": OPEN_METEO_HOURLY,
-            "forecast_days": 2,
-            "past_days": 1,
-            "timezone": tz_name,
+            "latitude": lat, "longitude": lon, "hourly": OPEN_METEO_HOURLY,
+            "forecast_days": 2, "past_days": 1, "timezone": tz_name,
         },
     )
     return parse_open_meteo(payload)
 
-
 def fetch_met(lat: float, lon: float) -> list[HourlyPoint]:
     payload = _get(MET_URL, source="met_no", params={"lat": lat, "lon": lon})
     return parse_met(payload)
-
 
 def fetch_cptec(city_code: int) -> list[DailyPoint]:
     payload = _get(CPTEC_URL.format(code=city_code), source="cptec")
@@ -288,18 +255,16 @@ def fetch_cptec(city_code: int) -> list[DailyPoint]:
         point.city_code = city_code
     return points
 
-
-def fetch_all(lat: float, lon: float, tz_name: str, city_code: int) -> tuple[
-    list[HourlyPoint], list[DailyPoint], list[str]
-]:
-    """Cada fonte falha sozinha; só propaga erro se nenhuma fonte horária responder."""
+def fetch_all(
+    lat: float, lon: float, tz_name: str, city_code: int
+) -> tuple[list[HourlyPoint], list[DailyPoint], list[str]]:
     hourly: list[HourlyPoint] = []
     daily: list[DailyPoint] = []
     failures: list[str] = []
     for label, fn in (
         ("open_meteo", lambda: fetch_open_meteo(lat, lon, tz_name)),
         ("met_no", lambda: fetch_met(lat, lon)),
-        ("cptec", lambda: fetch_cptec(city_code)),
+        ("cptec", lambda: fetch_cptec(city_code))
     ):
         try:
             result = fn()
@@ -315,9 +280,7 @@ def fetch_all(lat: float, lon: float, tz_name: str, city_code: int) -> tuple[
         raise SourceError(f"nenhuma fonte horária respondeu (falhas: {', '.join(failures)})")
     return hourly, daily, failures
 
-
 def dedupe(points: Iterable[HourlyPoint]) -> list[HourlyPoint]:
-    """Mantém o último valor por (fonte, hora)."""
     latest: dict[tuple[str, datetime], HourlyPoint] = {}
     for point in points:
         latest[(point.source, point.hour)] = point

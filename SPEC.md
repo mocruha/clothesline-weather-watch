@@ -2,7 +2,7 @@
 
 ## Resultado
 
-Todo dia a partir das 09h e de novo a partir das 16h (America/Sao_Paulo) o dono
+Todo dia a partir das 09h e de novo a partir das 18h (America/Sao_Paulo) o dono
 recebe no Telegram um veredito de varal para Osasco/SP — "bom dia de varal" /
 "dá, com janela curta" / "melhor não" — com score, janelas horárias ("pendure
 até HH, seca ~HH"), aviso noturno e o bloco "Amanhã" com o veredito de D+1. Se
@@ -16,8 +16,9 @@ recolher. Tudo vem de 3 APIs abertas e é gravado no Neon.
 - Classificador por regras físicas (VPD, ET0 Penman-Monteith, rajada) → score,
   veredito e janelas de varal configuradas em `config.toml`.
 - Relatórios diários idempotentes (manhã a partir das 09h com catch-up até
-  15:59; tarde a partir das 16h com catch-up até 23:59 — um de cada por dia) e
-  alerta de chuva idempotente por evento; re-execução nunca duplica mensagem.
+  17:59; tarde a partir das 18h com catch-up até 23:59 — um de cada por dia) e
+  alerta de chuva um por episódio (só re-alerta se a chuva antecipar >= 2 h em
+  relação ao avisado); re-execução nunca duplica mensagem.
 - Persistência das horas cruas, do score por hora (com features em jsonb) e do
   veredito do dia para calibração futura.
 

@@ -1,24 +1,38 @@
-"""Watchdog diário: cron do watch ocioso ou relatório da manhã ausente → exit 1."""
-
 from __future__ import annotations
 
 import os
+import sqlite3
 import sys
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, time, timedelta, timezone
+from pathlib import Path
 from zoneinfo import ZoneInfo
 
-import httpx
-import psycopg
-
-from clothesline.db import connect
+from clothesline import db
 
 TZ = ZoneInfo("America/Sao_Paulo")
-MIN_RUNS_24H = 12  # 2 crons/hora + dispatch externo: 12 tolera descarte forte
+MAX_HEARTBEAT_AGE = timedelta(minutes=90)
+MORNING_DEADLINE = time(17, 59)
+EVENING_DEADLINE = time(23, 59)
 
+def parse_ts(value: str) -> datetime:
+    return datetime.strptime(value, db.TS_FORMAT).replace(tzinfo=timezone.utc)
 
-def main() -> int:
-    now = datetime.now(TZ)
-    today = now.date()
+def heartbeat_fresh(now_utc: datetime, last_ts: str | None, max_age: timedelta = MAX_HEARTBEAT_AGE) -> bool:
+    if last_ts is None:
+        return False
+    age = now_utc - parse_ts(last_ts)
+    return timedelta(0) <= age <= max_age
+
+def due_report_keys(now_local: datetime) -> list[str]:
+    today = now_local.date()
+    keys = [f"report-evening:{today - timedelta(days=1)}"]
+    if now_local.time() > MORNING_DEADLINE:
+        keys.append(f"report:{today}")
+    return keys
+
+def run(now: datetime | None = None, db_path: str | None = None) -> int:
+    now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    now_local = now_utc.astimezone(TZ)
     failures = 0
 
     def check(ok: bool, msg: str) -> None:
@@ -27,46 +41,30 @@ def main() -> int:
         if not ok:
             failures += 1
 
-    repo = os.environ["GITHUB_REPOSITORY"]
-    token = os.environ["GITHUB_TOKEN"]
-    cutoff = datetime.now(timezone.utc) - timedelta(hours=24)
-    try:
-        resp = httpx.get(
-            f"https://api.github.com/repos/{repo}/actions/workflows/watch.yml/runs",
-            params={"per_page": 100},
-            headers={
-                "Authorization": f"Bearer {token}",
-                "Accept": "application/vnd.github+json",
-            },
-            timeout=30.0,
-        )
-        resp.raise_for_status()
-        runs = [
-            r
-            for r in resp.json()["workflow_runs"]
-            if datetime.fromisoformat(r["created_at"]) >= cutoff
-        ]
-        check(
-            len(runs) >= MIN_RUNS_24H,
-            f"watch: {len(runs)} runs nas últimas 24h (mínimo {MIN_RUNS_24H})",
-        )
-    except httpx.HTTPError as exc:
-        check(False, f"watch: API do GitHub inacessível ({exc})")
-    except (KeyError, TypeError, ValueError) as exc:
-        check(False, f"watch: resposta inesperada da API do GitHub ({exc!r})")
+    path = db_path or os.environ.get("CLOTHESLINE_DB")
+    if not path:
+        check(False, "banco: CLOTHESLINE_DB ausente no ambiente")
+        return 1
+    if not Path(path).is_file():
+        check(False, f"banco: arquivo ausente ({path})")
+        return 1
 
-    key = f"report:{today}"
     try:
-        with connect() as conn, conn.cursor() as cur:
-            cur.execute("SELECT 1 FROM notifications WHERE key = %s", (key,))
-            sent = cur.fetchone() is not None
-    except (RuntimeError, psycopg.Error) as exc:
-        check(False, f"notifications {key}: banco inacessível ({exc})")
-    else:
-        check(sent, f"notifications {key}: " + ("enviado" if sent else "AUSENTE (deadline 16h)"))
+        with db.connect(path) as conn:
+            last_ts = db.heartbeat_ts(conn)
+            keys = {row[0] for row in conn.execute("SELECT key FROM notifications")}
+    except (RuntimeError, sqlite3.Error) as exc:
+        check(False, f"banco: inacessível ({exc})")
+        return 1
 
+    check(heartbeat_fresh(now_utc, last_ts), f"heartbeat: {last_ts or 'ausente'} (máximo 90 min)")
+    for key in due_report_keys(now_local):
+        sent = key in keys
+        check(sent, f"notifications {key}: " + ("enviado" if sent else "AUSENTE"))
     return 1 if failures else 0
 
+def main() -> int:
+    return run()
 
 if __name__ == "__main__":
     sys.exit(main())
