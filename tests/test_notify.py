@@ -2,10 +2,12 @@ import pytest
 
 from clothesline import notify
 
+
 class FakeResponse:
     def __init__(self, status_code, text=""):
         self.status_code = status_code
         self.text = text
+
 
 def test_send_retries_5xx_then_succeeds(monkeypatch):
     calls = []
@@ -18,6 +20,7 @@ def test_send_retries_5xx_then_succeeds(monkeypatch):
     monkeypatch.setattr(notify.time, "sleep", lambda seconds: None)
     notify.send("token", "chat", "mensagem")
     assert len(calls) == 3
+
 
 def test_send_fails_fast_on_4xx(monkeypatch):
     calls = []
@@ -32,9 +35,11 @@ def test_send_fails_fast_on_4xx(monkeypatch):
         notify.send("token", "chat", "mensagem")
     assert len(calls) == 1
 
+
 def test_send_requires_credentials():
     with pytest.raises(notify.NotifyError):
         notify.send("", "chat", "mensagem")
+
 
 def test_send_truncates_on_newline_before_limit(monkeypatch):
     calls = []
@@ -50,6 +55,7 @@ def test_send_truncates_on_newline_before_limit(monkeypatch):
     assert body.startswith("linha curta\n...")
     assert "x" * 10 not in body
 
+
 def test_send_truncates_without_newline(monkeypatch):
     calls = []
 
@@ -62,6 +68,7 @@ def test_send_truncates_without_newline(monkeypatch):
     body = calls[0]
     assert len(body) <= notify.MAX_TEXT
     assert body.endswith("\n...")
+
 
 def test_logging_never_leaks_the_bot_token():
     from clothesline import cli

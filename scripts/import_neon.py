@@ -18,8 +18,10 @@ TABLES: dict[str, tuple[str, ...]] = {
 TS_COLUMNS = {"target_hour", "fetched_at", "computed_at", "sent_at", "hour"}
 JSON_COLUMNS = {"features", "windows", "payload"}
 
+
 class ImportError_(Exception):
     pass
+
 
 def _clean(column: str, value: str) -> object:
     if value == "":
@@ -43,11 +45,14 @@ def _clean(column: str, value: str) -> object:
             raise ImportError_(f"data inválida em day: {value!r}") from exc
     return value
 
+
 def _read_rows(path: Path, columns: tuple[str, ...]) -> list[dict[str, object]]:
     with path.open("r", encoding="utf-8", newline="") as fh:
         reader = csv.DictReader(fh)
         if reader.fieldnames is None or set(reader.fieldnames) != set(columns):
-            raise ImportError_(f"{path.name}: header {reader.fieldnames} != {list(columns)}")
+            raise ImportError_(
+                f"{path.name}: header {reader.fieldnames} != {list(columns)}"
+            )
         rows: list[dict[str, object]] = []
         for lineno, raw in enumerate(reader, start=2):
             if None in raw or any(raw[col] is None for col in columns):
@@ -58,7 +63,10 @@ def _read_rows(path: Path, columns: tuple[str, ...]) -> list[dict[str, object]]:
                 raise ImportError_(f"{path.name}:{lineno}: {exc}") from exc
     return rows
 
-def _insert(conn, table: str, columns: tuple[str, ...], rows: list[dict]) -> tuple[int, int]:
+
+def _insert(
+    conn, table: str, columns: tuple[str, ...], rows: list[dict]
+) -> tuple[int, int]:
     sql = (
         f"INSERT INTO {table} ({', '.join(columns)}) "
         f"VALUES ({', '.join(['?'] * len(columns))}) ON CONFLICT DO NOTHING"
@@ -69,8 +77,12 @@ def _insert(conn, table: str, columns: tuple[str, ...], rows: list[dict]) -> tup
         inserted += cur.rowcount
     return inserted, len(rows) - inserted
 
+
 def run(directory: Path) -> int:
-    payload = {table: _read_rows(directory / f"{table}.csv", columns) for table, columns in TABLES.items()}
+    payload = {
+        table: _read_rows(directory / f"{table}.csv", columns)
+        for table, columns in TABLES.items()
+    }
     with db.connect() as conn:
         db.apply_migrations(conn)
         conn.execute("PRAGMA defer_foreign_keys = ON")
@@ -89,6 +101,7 @@ def run(directory: Path) -> int:
             print(line)
     return 0
 
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv
     if len(args) != 1:
@@ -99,6 +112,7 @@ def main(argv: list[str] | None = None) -> int:
     except (ImportError_, FileNotFoundError) as exc:
         print(f"erro: {exc}", file=sys.stderr)
         return 1
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

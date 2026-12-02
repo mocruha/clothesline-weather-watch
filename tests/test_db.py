@@ -5,6 +5,7 @@ import pytest
 
 from clothesline import db
 
+
 @pytest.fixture
 def conn(tmp_path, monkeypatch):
     monkeypatch.setenv("CLOTHESLINE_DB", str(tmp_path / "clothesline.db"))
@@ -12,11 +13,13 @@ def conn(tmp_path, monkeypatch):
     yield c
     c.close()
 
+
 def test_migrations_are_idempotent(conn):
     assert db.apply_migrations(conn) == ["001_sqlite.sql"]
     assert db.apply_migrations(conn) == []
     rows = conn.execute("SELECT filename FROM schema_migrations").fetchall()
     assert rows == [("001_sqlite.sql",)]
+
 
 def test_foreign_keys_are_enforced(conn):
     conn.executescript(
@@ -25,6 +28,7 @@ def test_foreign_keys_are_enforced(conn):
     )
     with pytest.raises(sqlite3.IntegrityError):
         conn.execute("INSERT INTO child (pid) VALUES (1)")
+
 
 def test_purge_uses_injected_clock(conn):
     db.apply_migrations(conn)
@@ -35,12 +39,13 @@ def test_purge_uses_injected_clock(conn):
         conn.execute(
             "INSERT INTO forecast_hourly (source, target_hour, fetched_at) "
             "VALUES ('open_meteo', ?, ?)",
-            (fetched, fetched)
+            (fetched, fetched),
         )
     conn.commit()
     assert db.purge_hourly(conn, 90, now=frozen) == 1
     remaining = conn.execute("SELECT fetched_at FROM forecast_hourly").fetchall()
     assert remaining == [(new,)]
+
 
 def test_claim_is_atomic(conn):
     db.apply_migrations(conn)

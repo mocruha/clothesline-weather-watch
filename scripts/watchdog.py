@@ -14,14 +14,19 @@ MAX_HEARTBEAT_AGE = timedelta(minutes=90)
 MORNING_DEADLINE = time(17, 59)
 EVENING_DEADLINE = time(23, 59)
 
+
 def parse_ts(value: str) -> datetime:
     return datetime.strptime(value, db.TS_FORMAT).replace(tzinfo=timezone.utc)
 
-def heartbeat_fresh(now_utc: datetime, last_ts: str | None, max_age: timedelta = MAX_HEARTBEAT_AGE) -> bool:
+
+def heartbeat_fresh(
+    now_utc: datetime, last_ts: str | None, max_age: timedelta = MAX_HEARTBEAT_AGE
+) -> bool:
     if last_ts is None:
         return False
     age = now_utc - parse_ts(last_ts)
     return timedelta(0) <= age <= max_age
+
 
 def due_report_keys(now_local: datetime) -> list[str]:
     today = now_local.date()
@@ -29,6 +34,7 @@ def due_report_keys(now_local: datetime) -> list[str]:
     if now_local.time() > MORNING_DEADLINE:
         keys.append(f"report:{today}")
     return keys
+
 
 def run(now: datetime | None = None, db_path: str | None = None) -> int:
     now_utc = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
@@ -57,14 +63,19 @@ def run(now: datetime | None = None, db_path: str | None = None) -> int:
         check(False, f"banco: inacessível ({exc})")
         return 1
 
-    check(heartbeat_fresh(now_utc, last_ts), f"heartbeat: {last_ts or 'ausente'} (máximo 90 min)")
+    check(
+        heartbeat_fresh(now_utc, last_ts),
+        f"heartbeat: {last_ts or 'ausente'} (máximo 90 min)",
+    )
     for key in due_report_keys(now_local):
         sent = key in keys
         check(sent, f"notifications {key}: " + ("enviado" if sent else "AUSENTE"))
     return 1 if failures else 0
 
+
 def main() -> int:
     return run()
+
 
 if __name__ == "__main__":
     sys.exit(main())

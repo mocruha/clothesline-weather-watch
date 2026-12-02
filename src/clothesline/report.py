@@ -10,9 +10,11 @@ WEEKDAYS = ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
 
 _MD_SPECIAL = re.compile(r"([_*\[\]`])")
 
+
 def _md(value: str) -> str:
     """Escapa o Markdown legado do Telegram em texto dinâmico (cidade, condições)."""
     return _MD_SPECIAL.sub(r"\\\1", value)
+
 
 def _n(value: float | None, digits: int = 0, suffix: str = "") -> str:
     if value is None:
@@ -20,11 +22,14 @@ def _n(value: float | None, digits: int = 0, suffix: str = "") -> str:
     text = f"{value:.{digits}f}".replace(".", ",")
     return text + suffix
 
+
 def _clock(value: datetime) -> str:
     return value.strftime("%Hh")
 
+
 def _clock_end(value: datetime) -> str:
     return "24h" if value.hour == 0 and value.minute == 0 else _clock(value)
+
 
 def _clock_late(value: datetime, anchor: datetime) -> str:
     if value.hour == 0 and value.minute == 0:
@@ -32,18 +37,24 @@ def _clock_late(value: datetime, anchor: datetime) -> str:
     text = _clock(value)
     return f"{text} (madrugada)" if value.date() > anchor.date() else text
 
+
 def _uv(value: float | None) -> str:
     if value is None:
         return "—"
     return _n(value, 0 if round(value, 1).is_integer() else 1)
 
+
 def _span(window: Window) -> str:
     return f"{_clock(window.start)}–{_clock_late(window.end, window.start)}"
 
+
 def _best_windows(windows: list[Window], limit: int = 2) -> list[Window]:
     # prefere janela diurna e em que a roupa seca; depois, a mais longa
-    ordered = sorted(windows, key=lambda w: (w.kind == "night", w.dry_at is None, -w.hours))
+    ordered = sorted(
+        windows, key=lambda w: (w.kind == "night", w.dry_at is None, -w.hours)
+    )
     return ordered[:limit]
+
 
 def _window_line(window: Window) -> str:
     head = "🌙 janela noturna" if window.kind == "night" else "🧺 janela"
@@ -56,6 +67,7 @@ def _window_line(window: Window) -> str:
     dry = _clock_end(window.end)
     return f"{head} {_span(window)} · pendure até {until} para secar até {dry}"
 
+
 def _temp_segment(tmin: float | None, tmax: float | None) -> str | None:
     if tmin is None and tmax is None:
         return None
@@ -64,6 +76,7 @@ def _temp_segment(tmin: float | None, tmax: float | None) -> str | None:
     if tmax is None:
         return f"🌡️ mín {_n(tmin)} °C"
     return f"🌡️ {_n(tmin)}–{_n(tmax)} °C"
+
 
 def _wind_segment(wind: float | None, gust: float | None) -> str | None:
     if wind is not None and gust is not None:
@@ -74,6 +87,7 @@ def _wind_segment(wind: float | None, gust: float | None) -> str | None:
         return f"💨 rajada {_n(gust)} km/h"
     return None
 
+
 def _rain_segment(prob: float | None, mm: float | None) -> str | None:
     parts: list[str] = []
     if prob is not None:
@@ -82,9 +96,11 @@ def _rain_segment(prob: float | None, mm: float | None) -> str | None:
         parts.append(f"pico {_n(mm, 1)} mm/h")
     return f"🌧️ chuva: {' · '.join(parts)}" if parts else None
 
+
 def _join(*segments: str | None) -> str | None:
     present = [segment for segment in segments if segment]
     return " · ".join(present) if present else None
+
 
 def _headline(verdict: DayVerdict, th) -> str:
     if verdict.cptec_lock or (verdict.precip_prob_max or 0) >= th.rain_alert_prob_pct:
@@ -92,6 +108,7 @@ def _headline(verdict: DayVerdict, th) -> str:
     if verdict.score >= th.label_good_min:
         return "☀️"
     return "🌦️"
+
 
 def _tomorrow_block(tomorrow: DayVerdict | None, th) -> list[str]:
     if tomorrow is None:
@@ -103,7 +120,7 @@ def _tomorrow_block(tomorrow: DayVerdict | None, th) -> list[str]:
     ]
     stats = _join(
         _temp_segment(tomorrow.tmin_c, tomorrow.tmax_c),
-        _wind_segment(tomorrow.wind_max_kmh, tomorrow.gust_max_kmh)
+        _wind_segment(tomorrow.wind_max_kmh, tomorrow.gust_max_kmh),
     )
     if stats:
         lines.append(stats)
@@ -116,13 +133,14 @@ def _tomorrow_block(tomorrow: DayVerdict | None, th) -> list[str]:
         lines.append(f"🌦️ Previsão: {_md(tomorrow.cptec_desc)}{period}")
     return lines
 
+
 def render_report(
     verdict: DayVerdict,
     cfg: Config,
     *,
     tomorrow: DayVerdict | None = None,
     evening: bool = False,
-    now_local: datetime | None = None
+    now_local: datetime | None = None,
 ) -> str:
     th = cfg.thresholds
     city = _md(cfg.location.name)
@@ -141,9 +159,11 @@ def render_report(
 
     stats = _join(
         _temp_segment(verdict.tmin_c, verdict.tmax_c),
-        f"💧 umidade {_n(verdict.humidity_mean)}%" if verdict.humidity_mean is not None else None,
+        f"💧 umidade {_n(verdict.humidity_mean)}%"
+        if verdict.humidity_mean is not None
+        else None,
         _wind_segment(verdict.wind_max_kmh, verdict.gust_max_kmh),
-        f"☀️ UV {_uv(verdict.uv_max)}" if verdict.uv_max is not None else None
+        f"☀️ UV {_uv(verdict.uv_max)}" if verdict.uv_max is not None else None,
     )
     if stats:
         lines.append(stats)
@@ -173,12 +193,13 @@ def render_report(
     lines.extend(_tomorrow_block(tomorrow, th))
     return "\n".join(lines)
 
+
 def render_rain_alert(
     *,
     cfg: Config,
     first_rain: Hour,
     good_from: datetime | None = None,
-    good_until: datetime | None = None
+    good_until: datetime | None = None,
 ) -> str:
     th = cfg.thresholds
     prob = precip_prob(first_rain, th)

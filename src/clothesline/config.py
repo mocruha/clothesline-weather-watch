@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
+
 @dataclass(frozen=True)
 class Location:
     name: str
@@ -20,6 +21,7 @@ class Location:
     @property
     def tz(self) -> ZoneInfo:
         return ZoneInfo(self.timezone)
+
 
 @dataclass(frozen=True)
 class Thresholds:
@@ -46,6 +48,7 @@ class Thresholds:
     rain_alert_horizon_hours: int
     rain_alert_shift_hours: int
 
+
 @dataclass(frozen=True)
 class CptecRules:
     rain_codes: tuple[str, ...]
@@ -54,10 +57,12 @@ class CptecRules:
     night_codes: tuple[str, ...]
     afternoon_start_hour: int
 
+
 @dataclass(frozen=True)
 class ReportWindow:
     start_hour: int
     evening_start_hour: int
+
 
 @dataclass(frozen=True)
 class Config:
@@ -67,6 +72,7 @@ class Config:
     report: ReportWindow
     retention_days: int
 
+
 def config_path() -> Path:
     override = os.environ.get("CLOTHESLINE_CONFIG")
     if override:
@@ -74,7 +80,10 @@ def config_path() -> Path:
     for candidate in (Path.cwd() / "config.toml", REPO_ROOT / "config.toml"):
         if candidate.is_file():
             return candidate
-    raise FileNotFoundError("config.toml não encontrado (defina CLOTHESLINE_CONFIG ou rode da raiz do repo)")
+    raise FileNotFoundError(
+        "config.toml não encontrado (defina CLOTHESLINE_CONFIG ou rode da raiz do repo)"
+    )
+
 
 def load_config(path: Path | None = None) -> Config:
     with open(path or config_path(), "rb") as fh:
@@ -84,9 +93,17 @@ def load_config(path: Path | None = None) -> Config:
         location=Location(**raw["location"]),
         thresholds=Thresholds(**raw["thresholds"]),
         cptec=CptecRules(
-            **{k: tuple(cptec_raw[k]) for k in ("rain_codes", "morning_codes", "afternoon_codes", "night_codes")},
-            afternoon_start_hour=int(cptec_raw["afternoon_start_hour"])
+            **{
+                k: tuple(cptec_raw[k])
+                for k in (
+                    "rain_codes",
+                    "morning_codes",
+                    "afternoon_codes",
+                    "night_codes",
+                )
+            },
+            afternoon_start_hour=int(cptec_raw["afternoon_start_hour"]),
         ),
         report=ReportWindow(**raw["report"]),
-        retention_days=int(raw["retention"]["forecast_days"])
+        retention_days=int(raw["retention"]["forecast_days"]),
     )

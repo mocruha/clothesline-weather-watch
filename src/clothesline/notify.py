@@ -12,8 +12,10 @@ MAX_TEXT = 4096
 TIMEOUT_S = 20.0
 RETRY_BACKOFF_S = (1.0, 3.0)
 
+
 class NotifyError(RuntimeError):
     pass
+
 
 def _truncate(text: str, limit: int) -> str:
     """Corta no limite sem partir uma entidade de Markdown no meio (corta em \n)."""
@@ -23,6 +25,7 @@ def _truncate(text: str, limit: int) -> str:
     if cut <= 0:
         cut = limit - 4
     return text[:cut].rstrip() + "\n..."
+
 
 def send(token: str, chat_id: str, text: str, *, parse_mode: str = "Markdown") -> None:
     if not token or not chat_id:
@@ -35,7 +38,7 @@ def send(token: str, chat_id: str, text: str, *, parse_mode: str = "Markdown") -
             resp = httpx.post(
                 TELEGRAM_URL.format(token=token),
                 json={"chat_id": chat_id, "text": body, "parse_mode": parse_mode},
-                timeout=TIMEOUT_S
+                timeout=TIMEOUT_S,
             )
         except (httpx.TimeoutException, httpx.TransportError) as exc:
             problem: Exception = exc
@@ -43,10 +46,16 @@ def send(token: str, chat_id: str, text: str, *, parse_mode: str = "Markdown") -
             if resp.status_code < 400:
                 return
             if resp.status_code < 500:
-                raise NotifyError(f"telegram HTTP {resp.status_code}: {resp.text[:300]}")
+                raise NotifyError(
+                    f"telegram HTTP {resp.status_code}: {resp.text[:300]}"
+                )
             problem = NotifyError(f"telegram HTTP {resp.status_code}")
         if retry:
-            log.warning("telegram: %s — retry em %ss", problem, RETRY_BACKOFF_S[attempt])
+            log.warning(
+                "telegram: %s — retry em %ss", problem, RETRY_BACKOFF_S[attempt]
+            )
             time.sleep(RETRY_BACKOFF_S[attempt])
         else:
-            raise NotifyError(f"telegram: falhou após {attempts} tentativas ({problem})")
+            raise NotifyError(
+                f"telegram: falhou após {attempts} tentativas ({problem})"
+            )
