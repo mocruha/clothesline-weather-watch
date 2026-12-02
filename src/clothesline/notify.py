@@ -15,10 +15,19 @@ RETRY_BACKOFF_S = (1.0, 3.0)
 class NotifyError(RuntimeError):
     pass
 
+def _truncate(text: str, limit: int) -> str:
+    """Corta no limite sem partir uma entidade de Markdown no meio (corta em \n)."""
+    if len(text) <= limit:
+        return text
+    cut = text.rfind("\n", 0, limit - 4)
+    if cut <= 0:
+        cut = limit - 4
+    return text[:cut].rstrip() + "\n..."
+
 def send(token: str, chat_id: str, text: str, *, parse_mode: str = "Markdown") -> None:
     if not token or not chat_id:
         raise NotifyError("TELEGRAM_BOT_TOKEN e TELEGRAM_CHAT_ID são obrigatórios")
-    body = text[: MAX_TEXT - 3] + "..." if len(text) > MAX_TEXT else text
+    body = _truncate(text, MAX_TEXT)
     attempts = len(RETRY_BACKOFF_S) + 1
     for attempt in range(attempts):
         retry = attempt < len(RETRY_BACKOFF_S)

@@ -36,6 +36,33 @@ def test_send_requires_credentials():
     with pytest.raises(notify.NotifyError):
         notify.send("", "chat", "mensagem")
 
+def test_send_truncates_on_newline_before_limit(monkeypatch):
+    calls = []
+
+    def fake_post(url, json=None, timeout=None):
+        calls.append((json or {})["text"])
+        return FakeResponse(200)
+
+    monkeypatch.setattr(notify.httpx, "post", fake_post)
+    notify.send("token", "chat", "linha curta\n" + ("x" * notify.MAX_TEXT))
+    body = calls[0]
+    assert len(body) <= notify.MAX_TEXT
+    assert body.startswith("linha curta\n...")
+    assert "x" * 10 not in body
+
+def test_send_truncates_without_newline(monkeypatch):
+    calls = []
+
+    def fake_post(url, json=None, timeout=None):
+        calls.append((json or {})["text"])
+        return FakeResponse(200)
+
+    monkeypatch.setattr(notify.httpx, "post", fake_post)
+    notify.send("token", "chat", "x" * (notify.MAX_TEXT + 100))
+    body = calls[0]
+    assert len(body) <= notify.MAX_TEXT
+    assert body.endswith("\n...")
+
 def test_logging_never_leaks_the_bot_token():
     from clothesline import cli
 
