@@ -36,8 +36,46 @@ def test_rainy_day_scores_low_and_cptec_locks(cfg, make_hours):
     verdict = score.day_verdict(hours, DAY, cfg, cptec)
     assert verdict.score < 40
     assert verdict.cptec_lock is True
-    assert verdict.label == "melhor não / secadora"
+    assert verdict.label == "melhor não pendurar"
     assert verdict.windows == []
+
+def test_label_uses_the_window_not_the_score_bucket(cfg, make_hours):
+    # janela real de 5h (08h–13h) com score 62: o rótulo não pode dizer "curta"
+    overrides = {i: {"prob": 45.0} for i in list(range(0, 8)) + list(range(13, 24))}
+    hours = make_hours(DAY, count=24, vpd=1.2, et0=0.5, overrides=overrides)
+    verdict = score.day_verdict(hours, DAY, cfg)
+    assert verdict.score < cfg.thresholds.label_good_min
+    assert [(w.start.hour, w.end.hour) for w in verdict.windows] == [(8, 13)]
+    assert verdict.label == "dá para pendurar"
+
+def test_short_window_keeps_short_label(cfg, make_hours):
+    overrides = {i: {"prob": 45.0} for i in list(range(0, 10)) + list(range(12, 24))}
+    hours = make_hours(DAY, count=24, vpd=1.2, et0=0.8, overrides=overrides)
+    verdict = score.day_verdict(hours, DAY, cfg)
+    assert [(w.start.hour, w.end.hour) for w in verdict.windows] == [(10, 12)]
+    assert verdict.label == "dá, com janela curta"
+
+def test_window_that_never_dries_does_not_get_a_go_label(cfg, make_hours):
+    overrides = {i: {"prob": 45.0} for i in list(range(0, 7)) + list(range(9, 24))}
+    hours = make_hours(DAY, count=24, vpd=1.2, et0=0.3, overrides=overrides)
+    verdict = score.day_verdict(hours, DAY, cfg)
+    assert verdict.windows and all(w.dry_at is None for w in verdict.windows)
+    assert verdict.label == "melhor não pendurar"
+
+def test_night_only_window_has_its_own_label(cfg, make_hours):
+    hours = make_hours(DAY, start_hour=21, count=6, vpd=1.2, et0=0.25)
+    verdict = score.day_verdict(hours, DAY, cfg)
+    assert verdict.score == 0
+    assert verdict.label == "só janela noturna"
+
+def test_hang_by_rounds_down_to_keep_margin(cfg, make_hours):
+    # eta = 3,4 h: dry_at arredonda para 11h; hang_by desce para 11h (nunca 12h)
+    hours = make_hours(DAY, start_hour=8, count=7, vpd=1.2, et0=1.5 / 3.4)
+    verdict = score.day_verdict(hours, DAY, cfg)
+    window = verdict.windows[0]
+    assert window.dry_eta_hours == pytest.approx(3.4)
+    assert window.dry_at is not None and window.dry_at.hour == 11
+    assert window.hang_by is not None and window.hang_by.hour == 11
 
 def test_front_at_15h_leaves_morning_window(cfg, make_hours):
     overrides = {i: {"prob": 85.0} for i in list(range(0, 8)) + list(range(15, 24))}

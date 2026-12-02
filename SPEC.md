@@ -4,8 +4,9 @@
 
 Todo dia a partir das 09h e de novo a partir das 18h (America/Sao_Paulo) o dono
 recebe no Telegram um veredito de varal para Osasco/SP — "bom dia de varal" /
-"dá, com janela curta" / "melhor não" — com score, janelas horárias ("pendure
-até HH, seca ~HH"), aviso noturno e o bloco "Amanhã" com o veredito de D+1. Se
+"dá para pendurar" / "dá, com janela curta" / "melhor não pendurar" — com score,
+janelas horárias ("pendure até HH para secar até HH"), aviso noturno e o bloco
+"Amanhã" com o veredito de D+1. Se
 chover nas próximas 3 h com roupa no varal, chega um alerta pedindo para
 recolher. Tudo vem de 3 APIs abertas e é gravado no Neon.
 
