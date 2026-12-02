@@ -12,11 +12,14 @@ from clothesline.config import Config, load_config
 
 log = logging.getLogger(__name__)
 
+
 class Store(Protocol):
     def has(self, key: str) -> bool: ...
     def keys(self, prefix: str) -> list[str]: ...
     def record(self, key: str, kind: str, payload: dict) -> None: ...
     def claim(self, key: str, kind: str, payload: dict) -> bool: ...
+
+
 class MemoryStore:
     def __init__(self) -> None:
         self.rows: dict[str, dict] = {}
@@ -36,6 +39,7 @@ class MemoryStore:
         self.record(key, kind, payload)
         return True
 
+
 class DbStore:
     def __init__(self, conn) -> None:
         self.conn = conn
@@ -52,6 +56,7 @@ class DbStore:
     def claim(self, key: str, kind: str, payload: dict) -> bool:
         return db.claim_notification(self.conn, key, kind, payload)
 
+
 @dataclass(slots=True)
 class Message:
     key: str
@@ -59,18 +64,24 @@ class Message:
     text: str
     payload: dict
 
+
 @dataclass(slots=True)
 class Decision:
     messages: list[Message]
     verdict: score.DayVerdict
 
+
 def morning_due(now_local: datetime, cfg: Config) -> bool:
     return cfg.report.start_hour <= now_local.hour < cfg.report.evening_start_hour
+
 
 def evening_due(now_local: datetime, cfg: Config) -> bool:
     return cfg.report.evening_start_hour <= now_local.hour
 
-def rain_event(hours: list[score.Hour], now_local: datetime, cfg: Config) -> score.Hour | None:
+
+def rain_event(
+    hours: list[score.Hour], now_local: datetime, cfg: Config
+) -> score.Hour | None:
     th = cfg.thresholds
     horizon = now_local + timedelta(hours=th.rain_alert_horizon_hours)
     for hour in sorted(hours, key=lambda h: h.hour):
@@ -78,11 +89,17 @@ def rain_event(hours: list[score.Hour], now_local: datetime, cfg: Config) -> sco
             continue
         if hour.local > horizon:
             break
-        if (score.precip_prob(hour, th) >= th.rain_alert_prob_pct or (hour.precip_mm or 0.0) >= th.rain_alert_mm):
+        if (
+            score.precip_prob(hour, th) >= th.rain_alert_prob_pct
+            or (hour.precip_mm or 0.0) >= th.rain_alert_mm
+        ):
             return hour
     return None
 
-def _already_warned(store: Store, prefix_day: str, rain_at: datetime, cfg: Config) -> bool:
+
+def _already_warned(
+    store: Store, prefix_day: str, rain_at: datetime, cfg: Config
+) -> bool:
     """Um aviso cobre a chuva do início avisado em diante. Re-alerta só quando a
     chuva passa a começar >= shift horas ANTES do que o aviso anterior prometeu
     ("a recomendação mudou"); se o início só avança com as horas passando, silêncio."""
@@ -99,6 +116,7 @@ def _already_warned(store: Store, prefix_day: str, rain_at: datetime, cfg: Confi
         return False
     return earliest - rain_at.hour < cfg.thresholds.rain_alert_shift_hours
 
+
 def plan(
     cfg: Config,
     hours: list[score.Hour],
@@ -106,7 +124,7 @@ def plan(
     now_local: datetime,
     store: Store,
     *,
-    force_report: bool = False
+    force_report: bool = False,
 ) -> Decision:
     today = now_local.date()
     cptec_today = next((d for d in dailies if d.day == today), None)
@@ -127,7 +145,7 @@ def plan(
     }
     for due, prefix, evening in (
         (morning_due(now_local, cfg), "report", False),
-        (evening_due(now_local, cfg), "report-evening", True)
+        (evening_due(now_local, cfg), "report-evening", True),
     ):
         key = f"{prefix}:{today.isoformat()}"
         if not (due or force_report) or store.has(key):
@@ -137,8 +155,10 @@ def plan(
             Message(
                 key=key,
                 kind="report",
-                text=report.render_report(verdict, cfg, tomorrow=tomorrow_verdict, **extra),
-                payload=payload
+                text=report.render_report(
+                    verdict, cfg, tomorrow=tomorrow_verdict, **extra
+                ),
+                payload=payload,
             )
         )
 
@@ -147,7 +167,11 @@ def plan(
         active = any(window.start < rain.local for window in verdict.windows)
         day_key = rain.local.date().isoformat()
         key = f"rain:{day_key}T{rain.local:%H}"
-        if (active and not store.has(key) and not _already_warned(store, day_key, rain.local, cfg)):
+        if (
+            active
+            and not store.has(key)
+            and not _already_warned(store, day_key, rain.local, cfg)
+        ):
             good_from, good_until = _good_window_before(hours, rain, cfg)
             messages.append(
                 Message(
@@ -157,17 +181,18 @@ def plan(
                         cfg=cfg,
                         first_rain=rain,
                         good_from=good_from,
-                        good_until=good_until
+                        good_until=good_until,
                     ),
                     payload={
                         "rain_at": rain.local.isoformat(),
                         "prob": score.precip_prob(rain, cfg.thresholds),
                         "mm": rain.precip_mm,
-                    }
+                    },
                 )
             )
 
     return Decision(messages=messages, verdict=verdict)
+
 
 def _good_window_before(
     hours: list[score.Hour], rain: score.Hour, cfg: Config
@@ -191,6 +216,7 @@ def _good_window_before(
         good_until = hour.local + timedelta(hours=1)
     return good_from, good_until
 
+
 def run_once(
     cfg: Config | None = None,
     *,
@@ -199,24 +225,31 @@ def run_once(
     force_report: bool = False,
     now: datetime | None = None,
     sender: Callable[[str, str, str], None] | None = None,
-    out: Callable[[str], None] = print
+    out: Callable[[str], None] = print,
 ) -> int:
     cfg = cfg or load_config()
     now_utc = now or datetime.now(timezone.utc)
     now_local = now_utc.astimezone(cfg.location.tz)
     loc = cfg.location
 
-    raw_points, dailies, failures = sources.fetch_all(loc.latitude, loc.longitude, loc.timezone, loc.cptec_city_code)
+    raw_points, dailies, failures = sources.fetch_all(
+        loc.latitude, loc.longitude, loc.timezone, loc.cptec_city_code
+    )
     points = sources.dedupe(raw_points)
     hours = score.combine(points, cfg)
     sources_seen = ", ".join(sorted({p.source for p in points}))
     log.info(
         "ingestão: %s horas de %s, %s dias CPTEC, falhas: %s",
-        len(hours), sources_seen, len(dailies), ", ".join(failures) or "nenhuma"
+        len(hours),
+        sources_seen,
+        len(dailies),
+        ", ".join(failures) or "nenhuma",
     )
 
     if dry_run:
-        decision = plan(cfg, hours, dailies, now_local, MemoryStore(), force_report=True)
+        decision = plan(
+            cfg, hours, dailies, now_local, MemoryStore(), force_report=True
+        )
         for message in decision.messages:
             out(f"--- {message.kind} [{message.key}]")
             out(message.text)
@@ -232,11 +265,16 @@ def run_once(
             db.upsert_daily(conn, dailies)
             db.upsert_scores(conn, score.hourly_rows(hours, cfg.thresholds))
             store = DbStore(conn)
-            decision = plan(cfg, hours, dailies, now_local, store, force_report=force_report)
+            decision = plan(
+                cfg, hours, dailies, now_local, store, force_report=force_report
+            )
             db.upsert_verdict(
-                conn, day=decision.verdict.day, score=decision.verdict.score,
-                label=decision.verdict.label, cptec_lock=decision.verdict.cptec_lock,
-                windows=[_window_payload(w) for w in decision.verdict.windows]
+                conn,
+                day=decision.verdict.day,
+                score=decision.verdict.score,
+                label=decision.verdict.label,
+                cptec_lock=decision.verdict.cptec_lock,
+                windows=[_window_payload(w) for w in decision.verdict.windows],
             )
             sent = 0
             for message in decision.messages:
@@ -253,11 +291,14 @@ def run_once(
             purged = db.purge_hourly(conn, cfg.retention_days)
             if purged:
                 log.info("purge: %s linhas de forecast_hourly removidas", purged)
-            db.record_heartbeat(conn, "ok", f"claims={len(decision.messages)} enviados={sent}")
+            db.record_heartbeat(
+                conn, "ok", f"claims={len(decision.messages)} enviados={sent}"
+            )
     except Exception as exc:
         _heartbeat_error(exc)
         raise
     return 0
+
 
 def _heartbeat_error(exc: Exception) -> None:
     try:
@@ -265,6 +306,7 @@ def _heartbeat_error(exc: Exception) -> None:
             db.record_heartbeat(conn, "error", f"{type(exc).__name__}: {exc}")
     except Exception:
         log.exception("não foi possível gravar heartbeat de erro")
+
 
 def _window_payload(window: score.Window) -> dict:
     return {
@@ -276,43 +318,55 @@ def _window_payload(window: score.Window) -> dict:
         "dry_at": window.dry_at.isoformat() if window.dry_at else None,
     }
 
+
 def configure_logging() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
     # httpx loga a URL do sendMessage com o token do bot em INFO
     for noisy in ("httpx", "httpcore"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
 
+
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="watch", description="Relatório de varal a partir de 3 APIs abertas")
+    parser = argparse.ArgumentParser(
+        prog="watch", description="Relatório de varal a partir de 3 APIs abertas"
+    )
     parser.add_argument("--once", action="store_true", help="um ciclo e sai")
     parser.add_argument(
         "--dry-run",
         action="store_true",
         help="ingere de verdade e imprime a mensagem; não toca DB nem Telegram "
-        "(diferente de --no-send, que grava tudo no banco e só omite o envio)"
+        "(diferente de --no-send, que grava tudo no banco e só omite o envio)",
     )
     parser.add_argument(
         "--no-send",
         action="store_true",
-        help="modo mudo: grava ticks, claims e heartbeat no banco, sem enviar Telegram"
+        help="modo mudo: grava ticks, claims e heartbeat no banco, sem enviar Telegram",
     )
     parser.add_argument(
         "--force-report",
         action="store_true",
-        help="envia os relatórios (manhã e tarde) mesmo fora das janelas (teste manual)"
+        help="envia os relatórios (manhã e tarde) mesmo fora das janelas (teste manual)",
     )
     args = parser.parse_args(argv)
     configure_logging()
     if not args.once:
-        parser.error("apenas --once é suportado; o agendamento é o systemd timer da VPS (:00/:30)")
+        parser.error(
+            "apenas --once é suportado; o agendamento é o systemd timer da VPS (:00/:30)"
+        )
     try:
-        return run_once(None, dry_run=args.dry_run, no_send=args.no_send, force_report=args.force_report)
+        return run_once(
+            None,
+            dry_run=args.dry_run,
+            no_send=args.no_send,
+            force_report=args.force_report,
+        )
     except sources.SourceError as exc:
         log.error("ingestão abortada: %s", exc)
         return 1
     except notify.NotifyError as exc:
         log.error("envio falhou: %s", exc)
         return 1
+
 
 if __name__ == "__main__":
     raise SystemExit(main())

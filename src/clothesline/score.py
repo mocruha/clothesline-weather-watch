@@ -8,6 +8,7 @@ from typing import Iterable, Sequence
 from clothesline.config import Config, Thresholds
 from clothesline.sources import DailyPoint, HourlyPoint
 
+
 @dataclass(slots=True)
 class Hour:
     hour: datetime
@@ -25,6 +26,7 @@ class Hour:
     is_day: bool = True
     sources: tuple[str, ...] = ()
 
+
 @dataclass(slots=True)
 class Window:
     start: datetime
@@ -37,6 +39,7 @@ class Window:
     @property
     def hours(self) -> int:
         return int((self.end - self.start).total_seconds() // 3600)
+
 
 @dataclass(slots=True)
 class DayVerdict:
@@ -59,18 +62,30 @@ class DayVerdict:
     sources: tuple[str, ...] = ()
     notes: list[str] = field(default_factory=list)
 
+
 def vpd_from(temperature_c: float, humidity_pct: float) -> float:
     es = 0.6108 * exp(17.27 * temperature_c / (temperature_c + 237.3))
     return max(0.0, es * (1 - humidity_pct / 100.0))
+
 
 def _mean(values: Iterable[float | None]) -> float | None:
     present = [v for v in values if v is not None]
     return sum(present) / len(present) if present else None
 
+
 MEAN_FIELDS = (
-    "temperature_c", "humidity_pct", "precip_mm", "precip_prob_pct", "wind_kmh",
-    "gust_kmh", "uv_index", "cloud_pct", "vpd_kpa", "et0_mm",
+    "temperature_c",
+    "humidity_pct",
+    "precip_mm",
+    "precip_prob_pct",
+    "wind_kmh",
+    "gust_kmh",
+    "uv_index",
+    "cloud_pct",
+    "vpd_kpa",
+    "et0_mm",
 )
+
 
 def combine(points: Iterable[HourlyPoint], cfg: Config) -> list[Hour]:
     th = cfg.thresholds
@@ -81,29 +96,42 @@ def combine(points: Iterable[HourlyPoint], cfg: Config) -> list[Hour]:
     for stamp in sorted(groups):
         group = groups[stamp]
         values = {f: _mean(getattr(p, f) for p in group) for f in MEAN_FIELDS}
-        if values["vpd_kpa"] is None and values["temperature_c"] is not None and values["humidity_pct"] is not None:
-            values["vpd_kpa"] = vpd_from(values["temperature_c"], values["humidity_pct"])
+        if (
+            values["vpd_kpa"] is None
+            and values["temperature_c"] is not None
+            and values["humidity_pct"] is not None
+        ):
+            values["vpd_kpa"] = vpd_from(
+                values["temperature_c"], values["humidity_pct"]
+            )
         local = stamp.astimezone(cfg.location.tz)
         hours.append(
             Hour(
-                hour=stamp, local=local, **values,
+                hour=stamp,
+                local=local,
+                **values,
                 is_day=th.day_start_hour <= local.hour < th.day_end_hour,
-                sources=tuple(sorted(p.source for p in group))
+                sources=tuple(sorted(p.source for p in group)),
             )
         )
     return hours
+
 
 def precip_prob(hour: Hour, th: Thresholds) -> float:
     if hour.precip_prob_pct is not None:
         return hour.precip_prob_pct
     return 100.0 if (hour.precip_mm or 0.0) >= th.precip_mm_max else 0.0
 
+
 def dry_rate(hour: Hour, th: Thresholds) -> float:
     if hour.et0_mm is not None:
         return hour.et0_mm
     vpd = hour.vpd_kpa or 0.0
     wind = hour.wind_kmh or 0.0
-    return min(th.fallback_dry_rate_cap, th.fallback_dry_rate_k * vpd * (0.5 + 0.06 * wind))
+    return min(
+        th.fallback_dry_rate_cap, th.fallback_dry_rate_k * vpd * (0.5 + 0.06 * wind)
+    )
+
 
 def good_hour(hour: Hour, th: Thresholds) -> bool:
     if (hour.precip_mm or 0.0) >= th.precip_mm_max:
@@ -114,6 +142,7 @@ def good_hour(hour: Hour, th: Thresholds) -> bool:
         return False
     vpd = hour.vpd_kpa or 0.0
     return vpd >= (th.vpd_min_kpa if hour.is_day else th.vpd_night_min_kpa)
+
 
 def _runs(hours: Sequence[Hour]) -> list[list[Hour]]:
     runs: list[list[Hour]] = []
@@ -127,6 +156,7 @@ def _runs(hours: Sequence[Hour]) -> list[list[Hour]]:
         runs.append(current)
     return runs
 
+
 def _dry_eta(run: Sequence[Hour], th: Thresholds) -> float | None:
     accumulated = 0.0
     for index, hour in enumerate(run):
@@ -136,13 +166,17 @@ def _dry_eta(run: Sequence[Hour], th: Thresholds) -> float | None:
         accumulated += rate
     return None
 
+
 def windows(hours: Sequence[Hour], th: Thresholds) -> list[Window]:
     good = [h for h in sorted(hours, key=lambda h: h.hour) if good_hour(h, th)]
     result: list[Window] = []
     for run in _runs(good):
         day_hours = sum(1 for h in run if h.is_day)
         night_hours = len(run) - day_hours
-        if (day_hours < th.day_window_min_hours and night_hours < th.night_window_min_hours):
+        if (
+            day_hours < th.day_window_min_hours
+            and night_hours < th.night_window_min_hours
+        ):
             continue
         start = run[0].local
         end = run[-1].local + timedelta(hours=1)
@@ -159,18 +193,21 @@ def windows(hours: Sequence[Hour], th: Thresholds) -> list[Window]:
                 kind="night" if night_hours > day_hours else "day",
                 dry_eta_hours=round(eta, 1) if eta is not None else None,
                 hang_by=hang_by,
-                dry_at=dry_at
+                dry_at=dry_at,
             )
         )
     return result
+
 
 def _round_hour(value: datetime) -> datetime:
     return value.replace(minute=0, second=0, microsecond=0) + (
         timedelta(hours=1) if value.minute >= 30 else timedelta(0)
     )
 
+
 def _floor_hour(value: datetime) -> datetime:
     return value.replace(minute=0, second=0, microsecond=0)
+
 
 def cptec_period(code: str | None, cfg: Config) -> tuple[bool, str | None]:
     if not code:
@@ -187,6 +224,7 @@ def cptec_period(code: str | None, cfg: Config) -> tuple[bool, str | None]:
         return True, "noite"
     return True, None
 
+
 def _period_start_hour(period: str | None, cfg: Config) -> int | None:
     rules = cfg.cptec
     if period == "manhã":
@@ -197,7 +235,10 @@ def _period_start_hour(period: str | None, cfg: Config) -> int | None:
         return cfg.thresholds.day_end_hour
     return None
 
-def day_verdict(hours: Sequence[Hour], day: date, cfg: Config, cptec: DailyPoint | None = None) -> DayVerdict:
+
+def day_verdict(
+    hours: Sequence[Hour], day: date, cfg: Config, cptec: DailyPoint | None = None
+) -> DayVerdict:
     th = cfg.thresholds
     day_hours = [h for h in hours if h.local.date() == day]
     if not day_hours:
@@ -213,7 +254,11 @@ def day_verdict(hours: Sequence[Hour], day: date, cfg: Config, cptec: DailyPoint
     if lock and period:
         limit = _period_start_hour(period, cfg)
         if limit is not None:
-            kept = [w for w in found if w.end.date() == day and w.end.hour <= limit and w.hours >= 3]
+            kept = [
+                w
+                for w in found
+                if w.end.date() == day and w.end.hour <= limit and w.hours >= 3
+            ]
             found = kept
 
     good_day = sum(1 for h in day_hours if h.is_day and good_hour(h, th))
@@ -230,7 +275,9 @@ def day_verdict(hours: Sequence[Hour], day: date, cfg: Config, cptec: DailyPoint
     day_windows = [w for w in found if w.kind == "day" and w.dry_at is not None]
     night_windows = [w for w in found if w.kind == "night" and w.dry_at is not None]
     best_day_hours = max((w.hours for w in day_windows), default=0)
-    comfort_hours = th.day_window_min_hours * 2  # janela "confortável" = 2x o mínimo aceito
+    comfort_hours = (
+        th.day_window_min_hours * 2
+    )  # janela "confortável" = 2x o mínimo aceito
     if score_i >= th.label_good_min and best_day_hours >= comfort_hours:
         label = "bom dia de varal"
     elif best_day_hours >= comfort_hours and score_i >= th.label_short_min:
@@ -245,7 +292,9 @@ def day_verdict(hours: Sequence[Hour], day: date, cfg: Config, cptec: DailyPoint
     notes: list[str] = []
     if lock and not found:
         if period:
-            notes.append(f"Chuva prevista pela {period}; nenhuma janela de 3h+ cabe antes")
+            notes.append(
+                f"Chuva prevista pela {period}; nenhuma janela de 3h+ cabe antes"
+            )
         else:
             notes.append("Chuva prevista; nenhuma janela de 3h+ cabe antes")
     elif lock and found:
@@ -266,8 +315,7 @@ def day_verdict(hours: Sequence[Hour], day: date, cfg: Config, cptec: DailyPoint
         cptec_desc=(cptec.condicao_desc or cptec.condicao) if cptec else None,
         cptec_period=period,
         tmin_c=min(
-            (v for h in day_hours if (v := h.temperature_c) is not None),
-            default=None
+            (v for h in day_hours if (v := h.temperature_c) is not None), default=None
         ),
         tmax_c=_mean_max(h.temperature_c for h in day_hours),
         humidity_mean=_mean(h.humidity_pct for h in day_hours),
@@ -278,12 +326,14 @@ def day_verdict(hours: Sequence[Hour], day: date, cfg: Config, cptec: DailyPoint
         precip_mm_max=_mean_max(h.precip_mm for h in day_hours),
         good_day_hours=good_day,
         sources=tuple(sorted({s for h in day_hours for s in h.sources})),
-        notes=notes
+        notes=notes,
     )
+
 
 def _mean_max(values: Iterable[float | None]) -> float | None:
     present = [v for v in values if v is not None]
     return max(present) if present else None
+
 
 def hourly_rows(hours: Sequence[Hour], th: Thresholds) -> list[dict]:
     rows = []
@@ -297,7 +347,9 @@ def hourly_rows(hours: Sequence[Hour], th: Thresholds) -> list[dict]:
                 "vpd_kpa": h.vpd_kpa,
                 "precip_prob_pct": precip_prob(h, th),
                 "features": {
-                    "local_hour": h.local.isoformat(), "is_day": h.is_day, "sources": list(h.sources),
+                    "local_hour": h.local.isoformat(),
+                    "is_day": h.is_day,
+                    "sources": list(h.sources),
                     **{f: getattr(h, f) for f in MEAN_FIELDS},
                 },
             }
