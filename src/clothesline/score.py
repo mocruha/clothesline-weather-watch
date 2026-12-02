@@ -150,7 +150,8 @@ def windows(hours: Sequence[Hour], th: Thresholds) -> list[Window]:
         hang_by = dry_at = None
         if eta is not None:
             dry_at = _round_hour(start + timedelta(hours=eta))
-            hang_by = _round_hour(max(start, end - timedelta(hours=eta)))
+            # prazo de pendurar arredonda para baixo: margem nunca a favor do erro
+            hang_by = _floor_hour(max(start, end - timedelta(hours=eta)))
         result.append(
             Window(
                 start=start,
@@ -167,6 +168,9 @@ def _round_hour(value: datetime) -> datetime:
     return value.replace(minute=0, second=0, microsecond=0) + (
         timedelta(hours=1) if value.minute >= 30 else timedelta(0)
     )
+
+def _floor_hour(value: datetime) -> datetime:
+    return value.replace(minute=0, second=0, microsecond=0)
 
 def cptec_period(code: str | None, cfg: Config) -> tuple[bool, str | None]:
     if not code:
@@ -220,17 +224,36 @@ def day_verdict(hours: Sequence[Hour], day: date, cfg: Config, cptec: DailyPoint
     if gust_max is not None and gust_max >= th.gust_max_kmh:
         score -= th.gust_penalty
     score_i = int(round(min(100.0, max(0.0, score))))
-    label = (
-        "bom dia de varal"
-        if score_i >= th.label_good_min
-        else "dá, com janela curta"
-        if score_i >= th.label_short_min
-        else "melhor não / secadora"
-    )
+    # O rótulo descreve a janela encontrada, não a faixa do score: score baixo com
+    # janela noturna (ou score alto sem janela contínua) não pode contradizer o conselho.
+    # Só conta janela em que a roupa de fato seca (dry_at definido).
+    day_windows = [w for w in found if w.kind == "day" and w.dry_at is not None]
+    night_windows = [w for w in found if w.kind == "night" and w.dry_at is not None]
+    best_day_hours = max((w.hours for w in day_windows), default=0)
+    comfort_hours = th.day_window_min_hours * 2  # janela "confortável" = 2x o mínimo aceito
+    if score_i >= th.label_good_min and best_day_hours >= comfort_hours:
+        label = "bom dia de varal"
+    elif best_day_hours >= comfort_hours and score_i >= th.label_short_min:
+        label = "dá para pendurar"
+    elif day_windows:
+        label = "dá, com janela curta"
+    elif night_windows:
+        label = "só janela noturna"
+    else:
+        label = "melhor não pendurar"
 
     notes: list[str] = []
-    if lock and period and not found:
-        notes.append(f"Chuva prevista pela {period}; nenhuma janela de 3h+ cabe antes")
+    if lock and not found:
+        if period:
+            notes.append(f"Chuva prevista pela {period}; nenhuma janela de 3h+ cabe antes")
+        else:
+            notes.append("Chuva prevista; nenhuma janela de 3h+ cabe antes")
+    elif lock and found:
+        notes.append(
+            f"Chuva prevista pela {period} — antecipe a recolha"
+            if period
+            else "Chuva prevista hoje — antecipe a recolha"
+        )
     if gust_max is not None and gust_max >= th.gust_max_kmh:
         notes.append(f"rajadas de {gust_max:.0f} km/h atrapalham o varal")
 

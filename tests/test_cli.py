@@ -96,7 +96,7 @@ def test_rain_alert_fires_when_day_recommended_varal(cfg, make_hours):
     assert [m.kind for m in decision.messages] == ["rain"]
     assert decision.messages[0].key == "rain:2026-11-25T12"
     assert "Recolha o varal" in decision.messages[0].text
-    assert "Janela boa 00h–12h — recolha antes." in decision.messages[0].text
+    assert "Janela boa 00h–12h — recolha antes das 12h." in decision.messages[0].text
 
 def test_rain_alert_is_not_repeated_as_the_same_rain_advances(cfg, make_hours):
     store = MemoryStore()
