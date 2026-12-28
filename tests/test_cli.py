@@ -67,6 +67,7 @@ def test_morning_report_includes_tomorrow(cfg, make_hours):
     assert [m.key for m in decision.messages] == ["report:2026-11-25"]
     assert isinstance(decision.messages[0].payload["tomorrow_score"], int)
     assert "Amanhã" in decision.messages[0].text
+    assert "Chuva nas próximas 12h" in decision.messages[0].text
 
 
 def test_evening_report_is_sent_once_per_day(cfg, make_hours):
@@ -76,6 +77,7 @@ def test_evening_report_is_sent_once_per_day(cfg, make_hours):
     assert [m.kind for m in first.messages] == ["report"]
     assert first.messages[0].key == "report-evening:2026-11-25"
     assert "fim de tarde" in first.messages[0].text
+    assert "Chuva nas próximas 12h" in first.messages[0].text
 
     for message in first.messages:
         store.record(message.key, message.kind, message.payload)
@@ -109,6 +111,7 @@ def test_rain_alert_fires_when_day_recommended_varal(cfg, make_hours):
     assert decision.messages[0].key == "rain:2026-11-25T12"
     assert "Recolha o varal" in decision.messages[0].text
     assert "Janela boa 00h–12h — recolha antes das 12h." in decision.messages[0].text
+    assert "Chuva nas próximas 12h" not in decision.messages[0].text
 
 
 def test_rain_alert_is_not_repeated_as_the_same_rain_advances(cfg, make_hours):

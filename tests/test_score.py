@@ -31,7 +31,7 @@ def test_sunny_dry_day_scores_high(cfg, make_hours):
     hours = make_hours(DAY, count=24, vpd=1.2, et0=0.6)
     verdict = score.day_verdict(hours, DAY, cfg)
     assert verdict.score >= 70
-    assert verdict.label == "bom dia de varal"
+    assert verdict.label == "condições favoráveis"
     assert verdict.good_day_hours == 13
     assert verdict.windows
 
@@ -42,7 +42,7 @@ def test_rainy_day_scores_low_and_cptec_locks(cfg, make_hours):
     verdict = score.day_verdict(hours, DAY, cfg, cptec)
     assert verdict.score < 40
     assert verdict.cptec_lock is True
-    assert verdict.label == "melhor não pendurar"
+    assert verdict.label == "não recomendado"
     assert verdict.windows == []
 
 
@@ -53,7 +53,7 @@ def test_label_uses_the_window_not_the_score_bucket(cfg, make_hours):
     verdict = score.day_verdict(hours, DAY, cfg)
     assert verdict.score < cfg.thresholds.label_good_min
     assert [(w.start.hour, w.end.hour) for w in verdict.windows] == [(8, 13)]
-    assert verdict.label == "dá para pendurar"
+    assert verdict.label == "secagem viável"
 
 
 def test_short_window_keeps_short_label(cfg, make_hours):
@@ -61,7 +61,7 @@ def test_short_window_keeps_short_label(cfg, make_hours):
     hours = make_hours(DAY, count=24, vpd=1.2, et0=0.8, overrides=overrides)
     verdict = score.day_verdict(hours, DAY, cfg)
     assert [(w.start.hour, w.end.hour) for w in verdict.windows] == [(10, 12)]
-    assert verdict.label == "dá, com janela curta"
+    assert verdict.label == "janela curta"
 
 
 def test_window_that_never_dries_does_not_get_a_go_label(cfg, make_hours):
@@ -69,14 +69,14 @@ def test_window_that_never_dries_does_not_get_a_go_label(cfg, make_hours):
     hours = make_hours(DAY, count=24, vpd=1.2, et0=0.3, overrides=overrides)
     verdict = score.day_verdict(hours, DAY, cfg)
     assert verdict.windows and all(w.dry_at is None for w in verdict.windows)
-    assert verdict.label == "melhor não pendurar"
+    assert verdict.label == "não recomendado"
 
 
 def test_night_only_window_has_its_own_label(cfg, make_hours):
     hours = make_hours(DAY, start_hour=21, count=6, vpd=1.2, et0=0.25)
     verdict = score.day_verdict(hours, DAY, cfg)
     assert verdict.score == 0
-    assert verdict.label == "só janela noturna"
+    assert verdict.label == "apenas janela noturna"
 
 
 def test_hang_by_rounds_down_to_keep_margin(cfg, make_hours):
@@ -141,7 +141,7 @@ def test_gust_penalty_applies(cfg, make_hours):
         cfg,
     )
     assert calm.score - windy.score == cfg.thresholds.gust_penalty
-    assert windy.notes
+    assert "Rajadas previstas de 45 km/h" in windy.notes
 
 
 def test_cptec_afternoon_lock_trims_windows(cfg, make_hours):
@@ -231,3 +231,14 @@ def test_morning_lock_prunes_window_and_notes(cfg, make_hours):
     verdict = score.day_verdict(hours, DAY, cfg, cptec)
     assert verdict.windows == []
     assert any("manhã" in n for n in verdict.notes)
+
+
+def test_cptec_lock_with_only_unusable_window_notes_no_useful_window(cfg, make_hours):
+    overrides = {i: {"prob": 85.0} for i in list(range(0, 8)) + list(range(11, 24))}
+    hours = make_hours(DAY, count=24, vpd=1.2, et0=0.1, overrides=overrides)
+    cptec = DailyPoint(city_code=3656, day=DAY, condicao="pt")
+    verdict = score.day_verdict(hours, DAY, cfg, cptec)
+    assert verdict.windows and all(w.dry_at is None for w in verdict.windows)
+    assert verdict.label == "não recomendado"
+    assert "Chuva prevista pela tarde; sem janela útil antes" in verdict.notes
+    assert all("antecipar a recolha" not in n for n in verdict.notes)
