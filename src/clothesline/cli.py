@@ -150,13 +150,17 @@ def plan(
         key = f"{prefix}:{today.isoformat()}"
         if not (due or force_report) or store.has(key):
             continue
-        extra = {"evening": True, "now_local": now_local} if evening else {}
         messages.append(
             Message(
                 key=key,
                 kind="report",
                 text=report.render_report(
-                    verdict, cfg, tomorrow=tomorrow_verdict, **extra
+                    verdict,
+                    cfg,
+                    tomorrow=tomorrow_verdict,
+                    evening=evening,
+                    now_local=now_local,
+                    hours=hours,
                 ),
                 payload=payload,
             )

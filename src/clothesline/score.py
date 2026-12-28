@@ -279,32 +279,31 @@ def day_verdict(
         th.day_window_min_hours * 2
     )  # janela "confortável" = 2x o mínimo aceito
     if score_i >= th.label_good_min and best_day_hours >= comfort_hours:
-        label = "bom dia de varal"
+        label = "condições favoráveis"
     elif best_day_hours >= comfort_hours and score_i >= th.label_short_min:
-        label = "dá para pendurar"
+        label = "secagem viável"
     elif day_windows:
-        label = "dá, com janela curta"
+        label = "janela curta"
     elif night_windows:
-        label = "só janela noturna"
+        label = "apenas janela noturna"
     else:
-        label = "melhor não pendurar"
+        label = "não recomendado"
 
+    usable = [w for w in found if w.dry_at is not None]
     notes: list[str] = []
-    if lock and not found:
+    if lock and not usable:
         if period:
-            notes.append(
-                f"Chuva prevista pela {period}; nenhuma janela de 3h+ cabe antes"
-            )
+            notes.append(f"Chuva prevista pela {period}; sem janela útil antes")
         else:
-            notes.append("Chuva prevista; nenhuma janela de 3h+ cabe antes")
-    elif lock and found:
+            notes.append("Chuva prevista; sem janela útil antes")
+    elif lock and usable:
         notes.append(
-            f"Chuva prevista pela {period} — antecipe a recolha"
+            f"Chuva prevista pela {period}; recomenda-se antecipar a recolha"
             if period
-            else "Chuva prevista hoje — antecipe a recolha"
+            else "Chuva prevista; recomenda-se antecipar a recolha"
         )
     if gust_max is not None and gust_max >= th.gust_max_kmh:
-        notes.append(f"rajadas de {gust_max:.0f} km/h atrapalham o varal")
+        notes.append(f"Rajadas previstas de {gust_max:.0f} km/h")
 
     return DayVerdict(
         day=day,
