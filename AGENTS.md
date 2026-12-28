@@ -75,7 +75,7 @@ Gate final:
 
 ## Git
 
-- Branch `<agente>/<tipo>/<resumo>` (`opencode/feat/...`; `omp` foi aposentado); commits pequenos no imperativo.
-- PR via `gh` para a `main`, sem merge.
+- Branch derivada da `main` com o prefixo do harness ativo no PC (ou `dev/<tipo>/<resumo>` quando executado via `dev-task` na VPS); commits pequenos no imperativo.
+- PR para a `main` sem merge.
 - Nunca commitar `.env`, token ou `CLOTHESLINE_DB` com dado real.
 - Agente nunca faz force-push nem push em `main`.
